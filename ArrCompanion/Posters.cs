@@ -341,11 +341,19 @@ namespace ArrCompanion
                     new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false)
                 : await _providers.GetRemoteSearchResults<Movie, MovieInfo>(
                     new RemoteSearchQuery<MovieInfo> { SearchInfo = new MovieInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false);
-            var first = (results ?? Enumerable.Empty<RemoteSearchResult>()).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.ImageUrl));
+            // Only a result that carries one of the title's own ids: another metadata plugin may answer with a different title.
+            bool Same(IHasProviderIds r) => r.ProviderIds != null && ids.Any(a =>
+                r.ProviderIds.TryGetValue(a.Key, out var theirs) && string.Equals((theirs ?? "").Trim(), a.Value, StringComparison.OrdinalIgnoreCase));
+            // TheMovieDb's (then TheTVDB's) answer first: another plugin may echo the ids with a title of its own.
+            int Rank(RemoteSearchResult r) => r.SearchProviderName == "TheMovieDb" ? 0 : r.SearchProviderName == "TheTVDB" ? 1 : 2;
+            var found = (results ?? Enumerable.Empty<RemoteSearchResult>()).Where(r => !string.IsNullOrWhiteSpace(r.ImageUrl) && Same(r)).OrderBy(Rank).ToList();
+            foreach (var r in found) Log.Debug($"Wanted poster for {t.Name}: {r.SearchProviderName} {r.Name} {r.ImageUrl}");
+            var first = found.FirstOrDefault();
             const string original = ImageBase + "original/";
             var url = first?.ImageUrl ?? "";
             if (url.StartsWith(original, StringComparison.OrdinalIgnoreCase)) url = ImageBase + "w500/" + url.Substring(original.Length);
             var (item, _) = await EmbyDetailsAsync(t, ids, ct).ConfigureAwait(false);
+            if (item != null && item.ProviderIds != null && item.ProviderIds.Count > 0 && !Same(item)) item = null;
             return (url, item?.Overview ?? first?.Overview ?? "", item?.RemoteTrailers ?? Array.Empty<string>());
         }
 

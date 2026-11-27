@@ -169,9 +169,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             c.Rules = c.Rules || [];
             c.MyLanguages = myLangCodes(c.MyLanguages);
             if (c.RatingPills == null) c.RatingPills = 'imdb,rt';
+            c.WantedLists = c.WantedLists || [];
+            c.WantedUsers = c.WantedUsers || [];
             state.config = c;
-            return c;
+            return loadWanted().then(function () { return c; });
         });
+    }
+
+    // Wanted on the home screen: the users who may request and the requests waiting for an admin.
+    function loadWanted() {
+        return api('ArrCompanion/Wanted').then(function (w) { state.wanted = w || { Users: [], Requests: [] }; },
+            function () { state.wanted = state.wanted || { Users: [], Requests: [] }; });
+    }
+    function requestOf(key) {
+        return ((state.wanted && state.wanted.Requests) || []).filter(function (r) { return r.Key === key; })[0] || null;
     }
 
     // Save: the server's current settings with this page's parts over them, so nothing else is lost.
@@ -231,7 +242,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 api('ArrCompanion/Missing?Stored=true').then(function (again) { if (show(again, true)) whileEnriching(again); }, function () { });
             }, 3000);
         }
-        return api('ArrCompanion/Missing?Stored=true&Refresh=' + (refresh ? 'true' : 'false') + (full ? '&Full=true' : '')).then(function (res) {
+        return loadWanted().then(function () {
+            return api('ArrCompanion/Missing?Stored=true&Refresh=' + (refresh ? 'true' : 'false') + (full ? '&Full=true' : ''));
+        }).then(function (res) {
             if (!show(res)) return;
             if (!res.Refreshing) { whileEnriching(res); return; }
             // Waits for the lists being read, then labels the rows again.
@@ -426,6 +439,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (match && !matchFilterLets(match, r.Match)) return false;
             if (rating && !ratingFilterLets(rating, r)) return false;
             if (state.hiddenView ? r.Status !== 'ignored' : !isOpen(r) && !((state.showInArr || withInArr) && r.Status === 'inArr')) return false;
+            if (state.requestsOnly && !state.hiddenView && !requestOf(r.Key)) return false;
             var places = (r.Places || []).filter(function (p) { return !list || p.List === list; });
             if (list && !places.length) return false;
             if (top && !places.some(function (p) { return p.Rank != null && p.Rank <= top; })) return false;
@@ -541,6 +555,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         toggle.classList.toggle('active', state.showInArr);
         toggle.setAttribute('aria-pressed', state.showInArr ? 'true' : 'false');
         toggle.innerHTML = '<i class="md-icon">' + (state.showInArr ? 'check_box' : 'check_box_outline_blank') + '</i>In Sonarr / Radarr ' + inArr;
+        // Wanted requests waiting for an admin.
+        var requests = (state.wanted && state.wanted.Requests) || [];
+        var reqChip = view.querySelector('#acRequests');
+        if (!requests.length) state.requestsOnly = false;
+        reqChip.style.display = requests.length && !state.hiddenView ? '' : 'none';
+        reqChip.classList.toggle('active', !!state.requestsOnly);
+        reqChip.setAttribute('aria-pressed', state.requestsOnly ? 'true' : 'false');
+        reqChip.innerHTML = '<i class="md-icon">favorite</i>Requests ' + requests.length;
         view.querySelectorAll('#acView button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === state.view); });
     }
 
@@ -585,6 +607,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var k = kindOf(row.Type);
         if (row.Status === 'ignored') return '<span class="ac-pill neutral">Hidden</span>';
         if (row.Status === 'noServer') return '<span class="ac-pill warn">No ' + k.label + ' set up</span>';
+        var req = row.Status !== 'ignored' && requestOf(row.Key);
+        if (req) return '<span class="ac-pill warn" title="' + esc('Requested ' + formatDate(req.AtUtc)) + '"><i class="md-icon" style="font-size:1em;vertical-align:-2px;margin-right:3px;">favorite</i>' + esc((req.Users || []).join(', ')) + '</span>';
         if (row.AddedBefore && row.Status !== 'inArr') return '<span class="ac-pill neutral" title="Added once by Arr Companion and since removed. Rules leave it alone.">Added before</span>';
         return '';
     }
@@ -1101,12 +1125,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             el.innerHTML = '<div class="ac-panel" style="padding:0; overflow:auto;"><table class="ac-table"><thead><tr>'
                 + '<th>When</th><th>Title</th><th>Place</th><th>By</th><th>Server</th><th>Result</th></tr></thead><tbody>'
                 + entries.map(function (e) {
-                    var cls = e.Success ? 'ok' : e.AlreadyIn ? 'info' : 'err';
-                    var label = e.Success ? 'Added' : e.AlreadyIn ? 'Already there' : 'Failed';
+                    var cls = e.Success ? 'ok' : e.AlreadyIn || e.Queued ? 'info' : 'err';
+                    var label = e.Success ? 'Added' : e.AlreadyIn ? 'Already there' : e.Queued ? 'Waiting' : 'Failed';
                     return '<tr><td style="white-space:nowrap;">' + esc(formatDate(e.AtUtc)) + '</td>'
                         + '<td>' + esc(e.Title) + (e.Year ? ' <span class="ac-muted">(' + e.Year + ')</span>' : '') + '</td>'
                         + '<td>' + (e.List ? (e.Rank != null ? '#' + e.Rank + ' ' : '') + esc(e.List) : '') + '</td>'
-                        + '<td>' + (e.By === 'manual' ? 'By hand' : 'Rule: ' + esc(e.By)) + '</td>'
+                        + '<td>' + (e.By === 'manual' ? 'By hand' : /^Wanted · /.test(e.By || '') ? '<i class="md-icon" style="font-size:1em;vertical-align:-2px;">favorite</i> ' + esc(e.By.substring(9)) : 'Rule: ' + esc(e.By)) + '</td>'
                         + '<td>' + esc(e.InstanceName) + '</td>'
                         + '<td><span class="ac-pill ' + cls + '" title="' + esc(e.Message) + '">' + label + '</span></td></tr>';
                 }).join('') + '</tbody></table></div>';
@@ -1184,10 +1208,11 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         // Sonarr first, as the panel's label has them.
         view.querySelector('#acServers').innerHTML = [KINDS[1], KINDS[0]].map(serverPanel).join('');
         // Servers is open; the file's panels open when the file is not there.
-        [['servers', true], ['posters', false], ['languages', false], ['ratings', false]].forEach(function (f) {
+        [['servers', true], ['posters', false], ['languages', false], ['ratings', false], ['wanted', false]].forEach(function (f) {
             setFold(view.querySelector('[data-fold="' + f[0] + '"]'), foldOpen(f[0], f[1]));
         });
         fileFolds(view);
+        renderWanted(view);
         view.querySelector('#acListPath').value = state.config.MissingListPath || '';
         view.querySelector('#acTmdbKey').value = state.config.TmdbApiKey || '';
         renderMyLangs(view, myLangs());
@@ -1210,13 +1235,62 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         return JSON.stringify(Array.prototype.map.call(tab.querySelectorAll('[data-s], #acListPath, #acTmdbKey'), function (el) {
             var server = el.closest('[data-server]');
             return (server ? server.getAttribute('data-server') + '.' : '') + (el.getAttribute('data-s') || el.id) + '=' + (el.type === 'checkbox' ? el.checked : el.value.trim());
-        }).concat(['MyLanguages=' + readMyLangs(view).join(','), 'RatingPills=' + readRatingPills(view).join(',')]));
+        }).concat(['MyLanguages=' + readMyLangs(view).join(','), 'RatingPills=' + readRatingPills(view).join(','),
+            'WantedLists=' + readWantedLists(view).join('|'), 'WantedUsers=' + readWantedUsers(view).join(',')]));
     }
     function checkSettings(view) {
         var btn = view.querySelector('#acSaveSettings');
         var dirty = view._acSettingsSaved !== undefined && settingsState(view) !== view._acSettingsSaved;
         btn.disabled = !dirty;
         btn.style.opacity = dirty ? '1' : '0.5';
+    }
+
+    // ---- Wanted on the home screen ----
+
+    function renderWanted(view) {
+        var c = state.config;
+        var users = (state.wanted && state.wanted.Users) || [];
+        var allowed = c.WantedUsers || [];
+        var userRows = users.map(function (u) {
+            return '<div class="ac-user-row">' + checkbox('data-wuser="' + esc(u.Id) + '"', allowed.indexOf(u.Id) >= 0, esc(u.Name)) + '</div>';
+        }).join('');
+        view.querySelector('#acWanted').innerHTML =
+            settingsCheckbox('data-s="WantedEnabled"', !!c.WantedEnabled, 'Show the missing titles in Emby (libraries Wanted Movies and Wanted Shows)')
+            + '<div class="ac-eyebrow" style="margin: 16px 0 8px;">Titles</div>'
+            + '<div class="ac-s-row">'
+            + '<div class="ac-s-checks">' + settingsCheckbox('data-s="WantedMovies"', c.WantedMovies !== false, 'Movies') + settingsCheckbox('data-s="WantedShows"', c.WantedShows !== false, 'Shows') + '</div>'
+            + '<div class="inputContainer"><input is="emby-input" type="number" min="1" max="500" data-s="WantedMax" label="Titles per library" value="' + (c.WantedMax || 50) + '" /></div>'
+            + '</div>'
+            + '<div class="inputContainer"><label class="selectLabel">Lists</label><div class="ac-langs" id="acWantedLists"></div></div>'
+            + '<div class="ac-eyebrow" style="margin: 16px 0 8px;">Requests</div>'
+            + '<div class="inputContainer"><label class="selectLabel">A heart from an allowed user</label><select is="emby-select" data-s="WantedMode" style="width:100%;">'
+            + option('direct', 'Sends the title to Radarr / Sonarr', c.WantedMode !== 'queue')
+            + option('queue', 'Requests wait for an admin (Missing tab)', c.WantedMode === 'queue')
+            + '</select></div>'
+            + '<label class="selectLabel">Users who can request</label>'
+            + '<div class="ac-user-list" id="acWantedUsers">'
+            + (users.length ? '<div class="ac-user-row ac-user-all">' + checkbox('data-wuser-all', users.length > 0 && users.every(function (u) { return allowed.indexOf(u.Id) >= 0; }), 'Select all') + '</div>' + userRows
+                : '<div class="ac-muted">No users found.</div>')
+            + '</div>';
+        renderWantedLists(view, c.WantedLists || []);
+    }
+    function readWantedLists(view) {
+        return Array.prototype.map.call(view.querySelectorAll('#acWantedLists .ac-lang-chip[data-list]'), function (c) { return c.getAttribute('data-list'); });
+    }
+    function readWantedUsers(view) {
+        return Array.prototype.filter.call(view.querySelectorAll('#acWantedUsers [data-wuser]'), function (b) { return b.checked; })
+            .map(function (b) { return b.getAttribute('data-wuser'); });
+    }
+    function renderWantedLists(view, picked) {
+        var all = ((state.catalog && state.catalog.Lists) || []).slice();
+        picked.forEach(function (l) { if (all.indexOf(l) < 0) all.push(l); });
+        var left = all.filter(function (l) { return picked.indexOf(l) < 0; });
+        view.querySelector('#acWantedLists').innerHTML = (picked.length ? picked.map(function (l) {
+            return '<span class="ac-lang-chip" data-list="' + esc(l) + '">' + esc(l)
+                + '<button type="button" data-wlist-remove title="Remove"><i class="md-icon">close</i></button></span>';
+        }).join('') : '<span class="ac-lang-chip">All lists</span>')
+            + '<select class="ac-select" id="acWantedListAdd"' + (left.length ? '' : ' disabled') + '>' + option('', 'Add…', true)
+            + left.map(function (l) { return option(l, l, false); }).join('') + '</select>';
     }
 
     // Your languages under Settings: chips (the last one stays), and a pick list of the others.
@@ -1313,6 +1387,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var tmdbKey = view.querySelector('#acTmdbKey').value.trim();
         var myLanguages = readMyLangs(view);
         var ratingPills = readRatingPills(view).join(',');
+        var wantedLists = readWantedLists(view);
+        var wantedUsers = readWantedUsers(view);
         var btn = view.querySelector('#acSaveSettings');
         var saving = settingsState(view);
         btn.disabled = true;
@@ -1327,6 +1403,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             server.TmdbApiKey = tmdbKey;
             server.MyLanguages = myLanguages;
             server.RatingPills = ratingPills;
+            var w = view.querySelector('#acWanted');
+            server.WantedEnabled = w.querySelector('[data-s="WantedEnabled"]').checked;
+            server.WantedMovies = w.querySelector('[data-s="WantedMovies"]').checked;
+            server.WantedShows = w.querySelector('[data-s="WantedShows"]').checked;
+            server.WantedMax = int(w.querySelector('[data-s="WantedMax"]').value) || 50;
+            server.WantedMode = w.querySelector('[data-s="WantedMode"]').value;
+            server.WantedLists = wantedLists;
+            server.WantedUsers = wantedUsers;
         }).then(function () {
             toast('Settings saved');
             view._acSettingsSaved = saving;
@@ -1376,6 +1460,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var chip = e.target.closest('[data-type]');
             if (!chip) return;
             state.type = chip.getAttribute('data-type');
+            renderMissing(view);
+        });
+        view.querySelector('#acRequests').addEventListener('click', function () {
+            state.requestsOnly = !state.requestsOnly;
             renderMissing(view);
         });
         view.querySelector('#acInArr').addEventListener('click', function () {
@@ -1553,6 +1641,25 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (!rm) return;
             var code = rm.closest('.ac-lang-chip').getAttribute('data-code');
             renderRatingPills(view, readRatingPills(view).filter(function (c) { return c !== code; }));
+            checkSettings(view);
+        });
+        view.querySelector('#acWanted').addEventListener('change', function (e) {
+            if (e.target.id === 'acWantedListAdd' && e.target.value) {
+                e.stopPropagation();
+                renderWantedLists(view, readWantedLists(view).concat([e.target.value]));
+                checkSettings(view);
+                return;
+            }
+            var boxes = view.querySelectorAll('#acWantedUsers [data-wuser]');
+            var all = view.querySelector('#acWantedUsers [data-wuser-all]');
+            if (e.target.hasAttribute('data-wuser-all')) boxes.forEach(function (b) { b.checked = e.target.checked; });
+            else if (all && e.target.hasAttribute('data-wuser')) all.checked = Array.prototype.every.call(boxes, function (b) { return b.checked; });
+        });
+        view.querySelector('#acWanted').addEventListener('click', function (e) {
+            var rm = e.target.closest('[data-wlist-remove]');
+            if (!rm) return;
+            var l = rm.closest('.ac-lang-chip').getAttribute('data-list');
+            renderWantedLists(view, readWantedLists(view).filter(function (x) { return x !== l; }));
             checkSettings(view);
         });
         view.querySelector('#acMyLangs').addEventListener('click', function (e) {

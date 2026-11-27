@@ -546,7 +546,7 @@ namespace ArrCompanion
         {
             string Sig(BaseItem i) => string.Join("|", i.Name, i.ProductionYear, i.Overview, string.Join(",", i.Tags ?? Array.Empty<string>()),
                 string.Join(",", i.RemoteTrailers ?? Array.Empty<string>()),
-                string.Join(",", (i.ImageInfos ?? Array.Empty<ItemImageInfo>()).Select(x => x.Path)));
+                string.Join(",", (i.ImageInfos ?? Array.Empty<ItemImageInfo>()).Select(x => x.Path + "@" + x.DateModified.Ticks)));
             var before = Sig(item);
             Fill(item, t);
             var images = await ImagesAsync(t, ct).ConfigureAwait(false);
@@ -572,7 +572,8 @@ namespace ArrCompanion
                 var state = t.Requested ? "requested" : "wanted";
                 var source = Path.Combine(ImagesFolder, id + ".source.jpg");
                 var drawn = Path.Combine(ImagesFolder, id + "." + state + ".jpg");
-                var url = Posters.Url(t.Poster, "w500");
+                // TMDb's image server in the size a poster needs, whatever size the lookup gave.
+                var url = System.Text.RegularExpressions.Regex.Replace(Posters.Url(t.Poster, "w500"), @"(image\.tmdb\.org/t/p/)[^/]+/", "$1w500/");
                 var sourceMark = Path.Combine(ImagesFolder, id + ".source.txt");
                 // A new poster: the old drawings go.
                 if (url.Length > 0 && (!File.Exists(source) || !File.Exists(sourceMark) || File.ReadAllText(sourceMark) != url))
@@ -581,6 +582,11 @@ namespace ArrCompanion
                     File.WriteAllBytes(source, bytes);
                     File.WriteAllText(sourceMark, url);
                     foreach (var old in Directory.GetFiles(ImagesFolder, id + ".*.jpg").Where(f => !f.EndsWith(".source.jpg"))) File.Delete(old);
+                }
+                // No poster (any more): the plain card, not an old one.
+                if (url.Length == 0 && File.Exists(sourceMark))
+                {
+                    foreach (var old in Directory.GetFiles(ImagesFolder, id + ".*")) File.Delete(old);
                 }
                 if (!File.Exists(drawn))
                 {

@@ -428,6 +428,12 @@
         @media (max-width: 720px) {
             .ac-filters { flex-wrap: wrap; }
         }
+        .ac-user-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; padding: 4px 0; }
+        .ac-user-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px; border-radius: 4px; transition: background 0.15s; }
+        .ac-user-row:hover { background: rgba(128,128,128,0.08); }
+        .ac-user-row .checkboxContainer { margin: 0 !important; }
+        .ac-user-all { border-bottom: 1px solid rgba(128,128,128,0.2); padding-bottom: 4px; margin-bottom: 2px; }
+        .ac-user-all span { font-weight: 600; }
         @media (max-width: 640px) {
             .ac-item { flex-wrap: wrap; }
             .ac-item-actions { width: 100%; justify-content: flex-start; padding-left: 36px; }
@@ -490,6 +496,7 @@
                 <div class="ac-bar">
                     <span id="acTypeChips" class="ac-row"></span>
                     <button type="button" class="ac-filter-chip" id="acInArr" aria-pressed="false"></button>
+                    <button type="button" class="ac-filter-chip" id="acRequests" aria-pressed="false" style="display:none;"></button>
                     <div class="ac-view" id="acView">
                         <button type="button" data-view="list" title="List"><i class="md-icon">view_list</i></button>
                         <button type="button" data-view="posters" title="Posters"><i class="md-icon">grid_view</i></button>
@@ -609,6 +616,15 @@
                     </div>
                 </div>
 
+                <div class="ac-section" style="margin-bottom: 15px;">
+                    <div class="ac-section-header" data-fold="wanted">
+                        <i class="md-icon ac-section-icon">favorite</i>
+                        <span class="ac-section-title">Wanted on the home screen</span>
+                        <i class="md-icon ac-chevron">expand_more</i>
+                    </div>
+                    <div class="ac-section-body" style="display:none; padding-top: 4px;" id="acWanted"></div>
+                </div>
+
                 <div class="ac-floating-actions">
                     <button is="emby-button" type="button" class="raised button-submit ac-fab-btn ac-btn-save" id="acSaveSettings" disabled style="opacity:0.5;">
                         <i class="md-icon" style="margin-right:5px;">save</i><span>Save Settings</span>
@@ -670,6 +686,13 @@
                 <div class="ac-help-section"><i class="md-icon">history</i><span>History</span></div>
                 <div class="ac-help-text">
                     <p>What was added, by hand or by which rule, from which place on which list, to which server, and the result.</p>
+                </div>
+
+                <div class="ac-help-section"><i class="md-icon">favorite</i><span>Wanted on the home screen</span></div>
+                <div class="ac-help-text">
+                    <p>Shows the missing titles to your users in Emby itself. Turned on under Settings › <em>Wanted on the home screen</em>, Arr Companion makes two libraries, <em>Wanted Movies</em> and <em>Wanted Shows</em>, with one item per missing title (no file): its poster with a <em>WANTED</em> band, overview and trailer. Pick movies, shows, which lists and how many titles. The libraries are left out of every user's <em>Latest</em>; who sees them is up to you (Emby's library access). Put them on the home screen with a row on the tag <em>Wanted</em>, for example in Home Screen Companion.</p>
+                    <p>A user you allow under <em>Users who can request</em> requests a title by giving it a heart (favourite). After a minute (taking the heart off within it cancels) it goes to Radarr or Sonarr with the defaults under Servers, or, with <em>Requests wait for an admin</em>, onto the Missing tab's <em>Requests</em> chip, where <em>+ Radarr</em> / <em>+ Sonarr</em> sends it and <em>Hide</em> declines it. The heart then comes off again, the band turns green (<em>REQUESTED</em>) and History shows who asked. A heart from anyone else does nothing. Play shows a 10-second card; the Trailer button plays the trailer.</p>
+                    <p>A title's item goes when it arrives in the library, is in Sonarr or Radarr (unless it was requested this way: it then stays <em>Requested</em> until it arrives), or leaves the lists. Turning it off, or uninstalling Arr Companion, removes both libraries and their items.</p>
                 </div>
 
                 <div class="ac-help-section"><i class="md-icon">settings</i><span>Settings</span></div>
