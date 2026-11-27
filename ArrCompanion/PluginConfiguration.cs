@@ -33,6 +33,16 @@ namespace ArrCompanion
         public string RatingPills { get; set; } = "imdb,rt";
         internal static readonly string[] RatingSources = { "imdb", "rt", "rtaudience", "metacritic", "letterboxd", "mdblist" };
 
+        // ---- Wanted on the home screen: the missing titles as items in two libraries of the plugin's own ----
+        public bool WantedEnabled { get; set; }
+        public bool WantedMovies { get; set; } = true;
+        public bool WantedShows { get; set; } = true;
+        public List<string> WantedLists { get; set; } = new List<string>();   // list names; empty = every list
+        public int WantedMax { get; set; } = 50;                              // per kind
+        public List<string> WantedUsers { get; set; } = new List<string>();   // user ids (N) whose heart requests
+        public string WantedMode { get; set; } = WantedRequestMode.Direct;    // direct | queue
+        public int WantedGraceSeconds { get; set; } = 60;                     // a heart taken back within this sends nothing
+
         /// <summary>Ids for new instances and rules, and a rule's server that no longer exists.</summary>
         internal void Normalize()
         {
@@ -59,6 +69,11 @@ namespace ArrCompanion
                 r.MinRt = Math.Max(0, Math.Min(100, r.MinRt));
                 r.MyLanguagesMode = r.MyLanguagesMode == ArrRule.Mine.Only || r.MyLanguagesMode == ArrRule.Mine.Not ? r.MyLanguagesMode : "";
             }
+            WantedLists = (WantedLists ?? new List<string>()).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            WantedUsers = (WantedUsers ?? new List<string>()).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim().Replace("-", "").ToLowerInvariant()).Distinct().ToList();
+            WantedMax = Math.Max(1, Math.Min(500, WantedMax <= 0 ? 50 : WantedMax));
+            WantedMode = WantedMode == WantedRequestMode.Queue ? WantedRequestMode.Queue : WantedRequestMode.Direct;
+            WantedGraceSeconds = Math.Max(5, Math.Min(3600, WantedGraceSeconds <= 0 ? 60 : WantedGraceSeconds));
             Ignored = Ignored.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
@@ -78,6 +93,12 @@ namespace ArrCompanion
             var ofKind = (Instances ?? new List<ArrInstance>()).Where(i => i.Kind == kind && i.IsSetUp).ToList();
             return ofKind.FirstOrDefault(i => !string.IsNullOrEmpty(instanceId) && i.Id == instanceId) ?? ofKind.FirstOrDefault();
         }
+    }
+
+    public static class WantedRequestMode
+    {
+        public const string Direct = "direct";   // a heart adds the title to Sonarr / Radarr
+        public const string Queue = "queue";     // a heart puts it on the Missing tab's requests for an admin
     }
 
     public static class ArrKind

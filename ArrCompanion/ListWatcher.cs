@@ -21,6 +21,8 @@ namespace ArrCompanion
     {
         // The file is written again soon after a sync when the library changes too: one run after both.
         private static readonly TimeSpan Debounce = TimeSpan.FromMinutes(3);
+        // Wanted on the home screen follows sooner.
+        private static readonly TimeSpan WantedDebounce = TimeSpan.FromSeconds(30);
 
         private static ListWatcher? _current;
         private readonly IJsonSerializer _json;
@@ -28,6 +30,7 @@ namespace ArrCompanion
         private FileSystemWatcher? _watcher;
         private Timer? _startTimer;
         private Timer? _timer;
+        private Timer? _wantedTimer;
 
         public ListWatcher(IApplicationHost appHost, IJsonSerializer json, ILogManager logManager, IServerConfigurationManager serverConfig,
             ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager, IProviderManager providerManager)
@@ -56,7 +59,7 @@ namespace ArrCompanion
                 _watcher?.Dispose();
                 _watcher = null;
                 var config = Plugin.Instance?.Configuration;
-                if (config == null || !config.RunRulesOnListChange || !(config.Rules ?? new System.Collections.Generic.List<ArrRule>()).Any(r => r.Enabled)) return;
+                if (config == null || !(RulesWatch(config) || config.WantedEnabled)) return;
                 var path = MissingList.FilePath(config);
                 var folder = path.Length > 0 ? Path.GetDirectoryName(path) : null;
                 if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
@@ -81,10 +84,20 @@ namespace ArrCompanion
             }
         }
 
+        private static bool RulesWatch(PluginConfiguration config) =>
+            config.RunRulesOnListChange && (config.Rules ?? new System.Collections.Generic.List<ArrRule>()).Any(r => r.Enabled);
+
         private void OnChanged(object sender, FileSystemEventArgs e)
         {
             lock (_lock)
             {
+                var config = Plugin.Instance?.Configuration;
+                if (config != null && config.WantedEnabled)
+                {
+                    if (_wantedTimer == null) _wantedTimer = new Timer(_ => Wanted.SyncInBackground(), null, WantedDebounce, Timeout.InfiniteTimeSpan);
+                    else _wantedTimer.Change(WantedDebounce, Timeout.InfiniteTimeSpan);
+                }
+                if (config == null || !RulesWatch(config)) return;
                 if (_timer == null) _timer = new Timer(_ => RunRules(), null, Debounce, Timeout.InfiniteTimeSpan);
                 else _timer.Change(Debounce, Timeout.InfiniteTimeSpan);
             }
@@ -114,6 +127,8 @@ namespace ArrCompanion
                 _startTimer = null;
                 _timer?.Dispose();
                 _timer = null;
+                _wantedTimer?.Dispose();
+                _wantedTimer = null;
             }
             if (_current == this) _current = null;
         }

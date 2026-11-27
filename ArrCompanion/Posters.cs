@@ -227,7 +227,7 @@ namespace ArrCompanion
             return result;
         }
 
-        private static string MetadataLanguage()
+        internal static string MetadataLanguage()
         {
             var lang = (_serverConfig?.Configuration?.PreferredMetadataLanguage ?? "").Trim();
             return lang.Length > 0 ? lang : "en";
@@ -328,6 +328,27 @@ namespace ArrCompanion
             }
         }
 
+        /// <summary>Without a TMDb key: the poster URL, overview and trailer links from Emby's own metadata providers.</summary>
+        internal static async Task<(string Poster, string Overview, string[] Trailers)> EmbyRemoteAsync(MissingList.Title t, CancellationToken ct)
+        {
+            var ids = new ProviderIdDictionary();
+            if (t.Imdb.Length > 0) ids[MetadataProviders.Imdb.ToString()] = t.Imdb;
+            if (t.Tmdb > 0) ids[MetadataProviders.Tmdb.ToString()] = t.Tmdb.ToString();
+            if (t.Type == MediaType.Show && t.Tvdb > 0) ids[MetadataProviders.Tvdb.ToString()] = t.Tvdb.ToString();
+            if (ids.Count == 0 || _providers == null) return ("", "", Array.Empty<string>());
+            IEnumerable<RemoteSearchResult> results = t.Type == MediaType.Show
+                ? await _providers.GetRemoteSearchResults<Series, SeriesInfo>(
+                    new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false)
+                : await _providers.GetRemoteSearchResults<Movie, MovieInfo>(
+                    new RemoteSearchQuery<MovieInfo> { SearchInfo = new MovieInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false);
+            var first = (results ?? Enumerable.Empty<RemoteSearchResult>()).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.ImageUrl));
+            const string original = ImageBase + "original/";
+            var url = first?.ImageUrl ?? "";
+            if (url.StartsWith(original, StringComparison.OrdinalIgnoreCase)) url = ImageBase + "w500/" + url.Substring(original.Length);
+            var (item, _) = await EmbyDetailsAsync(t, ids, ct).ConfigureAwait(false);
+            return (url, item?.Overview ?? first?.Overview ?? "", item?.RemoteTrailers ?? Array.Empty<string>());
+        }
+
         // The title as Emby's metadata providers have it (TheMovieDb first): the first that knows it.
         private static async Task<(BaseItem? Item, List<PersonInfo>? People)> EmbyDetailsAsync(MissingList.Title t, ProviderIdDictionary ids, CancellationToken ct)
         {
@@ -367,7 +388,7 @@ namespace ArrCompanion
                 (providers ?? Enumerable.Empty<T>()).OrderBy(p => p.Name == "TheMovieDb" ? 0 : 1).ToList();
         }
 
-        private static async Task<T?> Get<T>(string path, string key, IJsonSerializer json, CancellationToken ct) where T : class
+        internal static async Task<T?> Get<T>(string path, string key, IJsonSerializer json, CancellationToken ct) where T : class
         {
             // A v4 read access token is sent as a bearer token, a v3 key as api_key (as Home Screen Companion does).
             bool isToken = key.Length > 100 || key.Contains(".");

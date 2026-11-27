@@ -36,6 +36,7 @@ namespace ArrCompanion
             public int? Rank { get; set; }
             public bool Success { get; set; }
             public bool AlreadyIn { get; set; }
+            public bool Queued { get; set; }           // a Wanted request waiting for an admin
             public string Message { get; set; } = "";
         }
 

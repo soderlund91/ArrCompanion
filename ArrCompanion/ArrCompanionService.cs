@@ -150,6 +150,30 @@ namespace ArrCompanion
         public int Count { get; set; } = 200;
     }
 
+    // Wanted on the home screen: the requests waiting for an admin, and the users who may request.
+    [Route("/ArrCompanion/Wanted", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class WantedRequest : IReturn<WantedResponse>
+    {
+    }
+
+    public class WantedResponse
+    {
+        public List<WantedQueued> Requests { get; set; } = new List<WantedQueued>();
+        public List<UserOption> Users { get; set; } = new List<UserOption>();
+        public int Items { get; set; }
+    }
+
+    public class WantedQueued { public string Key { get; set; } = ""; public string Title { get; set; } = ""; public int? Year { get; set; } public string Type { get; set; } = ""; public List<string> Users { get; set; } = new List<string>(); public DateTime AtUtc { get; set; } }
+
+    public class UserOption { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public bool IsAdmin { get; set; } }
+
+    [Route("/ArrCompanion/Wanted/Sync", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class WantedSyncRequest : IReturnVoid
+    {
+    }
+
     // ---- The service ----
 
     public class ArrCompanionService : IService
@@ -280,6 +304,9 @@ namespace ArrCompanion
             foreach (var key in keys.Where(k => response.Results.All(r => !string.Equals(r.Key, k, StringComparison.OrdinalIgnoreCase))))
                 response.Results.Add(new AddItemResult { Key = key, Message = "No longer on the missing list." });
             if (entries.Count > 0) History.Add(entries, _json);
+            // Requested through Wanted: done, and the item shows Requested.
+            var sent = response.Results.Where(r => r.Success || r.AlreadyIn).Select(r => r.Key).ToList();
+            if (sent.Count > 0) await Wanted.AddedAsync(sent, CancellationToken.None).ConfigureAwait(false);
             return response;
         }
 
@@ -295,6 +322,9 @@ namespace ArrCompanion
             }
             config.Ignored = set.ToList();
             Plugin.Instance.SaveConfiguration();
+            // A hidden title is no longer wanted: its request and its item go.
+            if (request.Ignore) Wanted.Declined(request.Keys ?? new List<string>());
+            Wanted.SyncInBackground();
         }
 
         public async Task<object> Post(RunRulesRequest request)
@@ -329,6 +359,17 @@ namespace ArrCompanion
 
         public object Get(LanguagesRequest request) =>
             Languages.All().Select(kv => new LanguageOption { Code = kv.Key, Name = kv.Value }).ToList();
+
+        public object Get(WantedRequest request) => new WantedResponse
+        {
+            Requests = Wanted.Requests().Select(r => new WantedQueued { Key = r.Key, Title = r.Title, Year = r.Year, Type = r.Type, Users = r.Users, AtUtc = r.AtUtc }).ToList(),
+            Items = Config.WantedEnabled ? Wanted.HeldTitles().Count : 0,
+            Users = (Wanted.Users?.GetUserList(new MediaBrowser.Model.Querying.UserQuery()) ?? Array.Empty<MediaBrowser.Controller.Entities.User>())
+                .Select(u => new UserOption { Id = u.Id.ToString("N"), Name = u.Name, IsAdmin = u.Policy?.IsAdministrator == true })
+                .OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ToList()
+        };
+
+        public async Task Post(WantedSyncRequest request) => await Wanted.ApplyAsync(CancellationToken.None).ConfigureAwait(false);
 
         public object Get(HistoryRequest request) =>
             History.Recent(request.Count <= 0 ? 200 : Math.Min(request.Count, 1000), _json);

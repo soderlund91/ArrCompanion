@@ -74,9 +74,9 @@ namespace ArrCompanion
         /// refresh, read them again in the background (Refreshing says so). Otherwise wait for
         /// current lists, as an add and the rules do.
         /// </summary>
-        internal static async Task<Result> BuildAsync(PluginConfiguration config, IJsonSerializer json, CancellationToken ct, bool stored = false, bool refresh = false)
+        internal static async Task<Result> BuildAsync(PluginConfiguration config, IJsonSerializer json, CancellationToken ct, bool stored = false, bool refresh = false, bool withWanted = true)
         {
-            var result = new Result { File = MissingList.Read(config, json) };
+            var result = new Result { File = MissingList.Read(config, json, withWanted) };
             var titles = result.File.Titles;
             result.File.Titles = new List<MissingList.Title>();   // sent once, as the rows
             result.Lists = titles.SelectMany(t => t.Places.Select(p => p.List)).Distinct(StringComparer.OrdinalIgnoreCase)

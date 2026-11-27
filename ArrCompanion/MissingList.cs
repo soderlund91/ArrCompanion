@@ -135,7 +135,7 @@ namespace ArrCompanion
 
         // ---- Reading it ----
 
-        internal static Snapshot Read(PluginConfiguration config, IJsonSerializer json)
+        internal static Snapshot Read(PluginConfiguration config, IJsonSerializer json, bool withWanted = true)
         {
             var snap = new Snapshot { Path = FilePath(config) };
             if (snap.Path.Length == 0)
@@ -185,6 +185,14 @@ namespace ArrCompanion
             foreach (var m in file?.movies ?? new List<FileTitle>()) Add(m, MediaType.Movie);
             foreach (var s in file?.shows ?? new List<FileTitle>()) Add(s, MediaType.Show);
 
+            // Home Screen Companion counts a Wanted item as in the library: those titles come from Wanted's own record.
+            if (withWanted && config.WantedEnabled)
+            {
+                var have = new HashSet<string>(snap.Titles.Select(t => t.Key), StringComparer.OrdinalIgnoreCase);
+                foreach (var h in Wanted.HeldTitles().Where(h => !have.Contains(h.Key)))
+                    snap.Titles.Add(Wanted.ToTitle(h));
+            }
+
             if (snap.Titles.Any(t => t.Places.Any(p => p.Rank == null))) FillRanks(snap.Titles, json);
             foreach (var t in snap.Titles)
                 t.BestRank = t.Places.Where(p => p.Rank != null).Select(p => p.Rank).DefaultIfEmpty(null).Min();
@@ -214,6 +222,31 @@ namespace ArrCompanion
             public int? Year { get; set; }
             public int? Rank { get; set; }
         }
+
+        /// <summary>Every title on Home Screen Companion's lists as its last sync read them: "imdb:", "tmdb:" and "name:" ids.</summary>
+        internal static HashSet<string> SourceIds(IJsonSerializer json)
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var path = Hsc().SourcesPath;
+            if (path.Length == 0 || !File.Exists(path)) return ids;
+            try
+            {
+                foreach (var src in json.DeserializeFromFile<SourcesShape>(path)?.Sources ?? new List<SourceShape>())
+                    foreach (var i in src.Items ?? new List<SourceItem>())
+                    {
+                        if (!string.IsNullOrWhiteSpace(i.Imdb)) ids.Add("imdb:" + i.Imdb!.Trim());
+                        if (!string.IsNullOrWhiteSpace(i.Tmdb)) ids.Add("tmdb:" + i.Tmdb!.Trim());
+                        ids.Add("name:" + Norm(i.Name) + "|" + i.Year);
+                    }
+            }
+            catch (Exception ex) { Log.Debug("Could not read " + path + ": " + ex.Message); }
+            return ids;
+        }
+
+        internal static bool OnLists(HashSet<string> ids, string imdb, int tmdb, string type, string name, int? year) =>
+            ids.Count == 0   // no record of the lists: not taken as gone
+            || (imdb.Length > 0 && ids.Contains("imdb:" + imdb)) || (tmdb > 0 && ids.Contains("tmdb:" + tmdb))
+            || ids.Contains("name:" + Norm(name) + "|" + year);
 
         private static string Norm(string? s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
 

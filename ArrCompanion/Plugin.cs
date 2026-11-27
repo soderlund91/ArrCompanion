@@ -29,6 +29,7 @@ namespace ArrCompanion
 
         public override void UpdateConfiguration(BasePluginConfiguration configuration)
         {
+            var before = Configuration == null ? "" : WantedSettings(Configuration);
             if (configuration is PluginConfiguration incoming)
             {
                 // The ignored titles are the Missing tab's own record (Ignore buttons, saved at once);
@@ -42,6 +43,19 @@ namespace ArrCompanion
             base.UpdateConfiguration(configuration);
             // Another file path, or rules turned on or off: the watcher follows.
             ListWatcher.Restart();
+            // Wanted on the home screen turned on, off or changed: its libraries and items follow.
+            if (WantedSettings(Configuration!) != before) Wanted.ApplyInBackground();
+        }
+
+        private static string WantedSettings(PluginConfiguration c) => string.Join("|", c.WantedEnabled, c.WantedMovies, c.WantedShows, c.WantedMax,
+            string.Join(",", c.WantedLists ?? new List<string>()), string.Join(",", c.Ignored ?? new List<string>()));
+
+        /// <summary>Uninstalled: the Wanted libraries and items go too (nothing plays them without the plugin).</summary>
+        public override void OnUninstalling()
+        {
+            try { Wanted.RemoveAll(); }
+            catch (Exception ex) { Log.Warn("Removing Wanted on uninstall: " + ex.Message); }
+            base.OnUninstalling();
         }
 
         public IEnumerable<PluginPageInfo> GetPages()

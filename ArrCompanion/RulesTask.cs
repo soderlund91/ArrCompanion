@@ -35,6 +35,8 @@ namespace ArrCompanion
             var outcome = await Rules.RunAsync(Plugin.Instance.Configuration, _json, false, null, cancellationToken).ConfigureAwait(false);
             Log.Info("Rules: " + outcome.Message);
             foreach (var note in outcome.Notes) Log.Info("Rules: " + note);
+            // Wanted follows what the rules added.
+            Wanted.SyncInBackground();
             progress.Report(100);
         }
     }
