@@ -147,7 +147,7 @@ namespace ArrCompanion
                 var on = config.WantedEnabled;
                 await EnsureLibraryAsync(MoviesName, CollectionTypeMovies, MoviesFolder, on && config.WantedMovies, ct).ConfigureAwait(false);
                 await EnsureLibraryAsync(ShowsName, CollectionTypeShows, ShowsFolder, on && config.WantedShows, ct).ConfigureAwait(false);
-                if (!on) return;
+                if (!on) { DeleteFiles(); return; }
                 try { await EnsureClipsAsync(ct).ConfigureAwait(false); }
                 catch (Exception ex) { Log.Warn("Wanted clip: " + ex.Message); }
                 await SyncLockedAsync(config, ct).ConfigureAwait(false);
@@ -170,10 +170,17 @@ namespace ArrCompanion
                 Library.RemoveVirtualFolder(lib.InternalId, true);
                 Log.Info("Wanted: removed the library " + lib.Name);
             }
+            DeleteFiles();
+        }
+
+        /// <summary>Its own files (record, posters, clips, the empty library folders) go too.</summary>
+        private static void DeleteFiles()
+        {
             lock (Gate)
             {
-                Store().Titles.Clear();
-                Save();
+                _store = null;
+                try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); }
+                catch (Exception ex) { Log.Warn("Wanted: could not remove " + Folder + ": " + ex.Message); }
             }
         }
 

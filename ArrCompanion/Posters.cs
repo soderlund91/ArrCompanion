@@ -351,7 +351,8 @@ namespace ArrCompanion
             bool NameYear(RemoteSearchResult r) => Norm(r.Name) == Norm(t.Name) && Norm(t.Name).Length > 0
                 && (t.Year == null || r.ProductionYear == null || Math.Abs(r.ProductionYear.Value - t.Year.Value) <= 1);
             var found = (results ?? Enumerable.Empty<RemoteSearchResult>()).Where(r => !string.IsNullOrWhiteSpace(r.ImageUrl) && (Same(r) || (Rank(r) < 2 && NameYear(r))))
-                .OrderBy(Rank).ThenBy(r => Same(r) ? 0 : 1).ToList();
+                // An id match from TheMovieDb / TheTVDB, then their name-and-year match, then an id match from another provider.
+                .OrderBy(r => Rank(r) < 2 ? (Same(r) ? 0 : 1) : 2).ThenBy(Rank).ToList();
             foreach (var r in found) Log.Debug($"Wanted poster for {t.Name}: {r.SearchProviderName} {r.Name} {r.ImageUrl}");
             var first = found.FirstOrDefault();
             const string original = ImageBase + "original/";
