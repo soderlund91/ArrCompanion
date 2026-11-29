@@ -338,15 +338,20 @@ namespace ArrCompanion
             if (ids.Count == 0 || _providers == null) return ("", "", Array.Empty<string>());
             IEnumerable<RemoteSearchResult> results = t.Type == MediaType.Show
                 ? await _providers.GetRemoteSearchResults<Series, SeriesInfo>(
-                    new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false)
+                    new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { Name = t.Name, Year = t.Year, ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false)
                 : await _providers.GetRemoteSearchResults<Movie, MovieInfo>(
-                    new RemoteSearchQuery<MovieInfo> { SearchInfo = new MovieInfo { ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false);
+                    new RemoteSearchQuery<MovieInfo> { SearchInfo = new MovieInfo { Name = t.Name, Year = t.Year, ProviderIds = ids }, IncludeDisabledProviders = true }, ct).ConfigureAwait(false);
             // Only a result that carries one of the title's own ids: another metadata plugin may answer with a different title.
             bool Same(IHasProviderIds r) => r.ProviderIds != null && ids.Any(a =>
                 r.ProviderIds.TryGetValue(a.Key, out var theirs) && string.Equals((theirs ?? "").Trim(), a.Value, StringComparison.OrdinalIgnoreCase));
             // TheMovieDb's (then TheTVDB's) answer first: another plugin may echo the ids with a title of its own.
             int Rank(RemoteSearchResult r) => r.SearchProviderName == "TheMovieDb" ? 0 : r.SearchProviderName == "TheTVDB" ? 1 : 2;
-            var found = (results ?? Enumerable.Empty<RemoteSearchResult>()).Where(r => !string.IsNullOrWhiteSpace(r.ImageUrl) && Same(r)).OrderBy(Rank).ToList();
+            // TheMovieDb answers an IMDb id with its own id only: from TheMovieDb or TheTVDB, the same name and year will do too.
+            static string Norm(string? s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            bool NameYear(RemoteSearchResult r) => Norm(r.Name) == Norm(t.Name) && Norm(t.Name).Length > 0
+                && (t.Year == null || r.ProductionYear == null || Math.Abs(r.ProductionYear.Value - t.Year.Value) <= 1);
+            var found = (results ?? Enumerable.Empty<RemoteSearchResult>()).Where(r => !string.IsNullOrWhiteSpace(r.ImageUrl) && (Same(r) || (Rank(r) < 2 && NameYear(r))))
+                .OrderBy(Rank).ThenBy(r => Same(r) ? 0 : 1).ToList();
             foreach (var r in found) Log.Debug($"Wanted poster for {t.Name}: {r.SearchProviderName} {r.Name} {r.ImageUrl}");
             var first = found.FirstOrDefault();
             const string original = ImageBase + "original/";

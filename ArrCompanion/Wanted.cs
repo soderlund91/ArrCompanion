@@ -158,7 +158,7 @@ namespace ArrCompanion
         private const string CollectionTypeMovies = "movies";
         private const string CollectionTypeShows = "tvshows";
 
-        /// <summary>Uninstalled (or turned off): the items, the libraries and their Latest exclusions go.</summary>
+        /// <summary>Uninstalled (or turned off): the items and the libraries go.</summary>
         internal static void RemoveAll()
         {
             if (Library == null) return;
@@ -167,7 +167,6 @@ namespace ArrCompanion
             {
                 var lib = FindLibrary(dir);
                 if (lib == null) continue;
-                SetLatestExclusion(lib.Id.ToString("N"), false);
                 Library.RemoveVirtualFolder(lib.InternalId, true);
                 Log.Info("Wanted: removed the library " + lib.Name);
             }
@@ -199,7 +198,6 @@ namespace ArrCompanion
                 if (lib == null) return;
                 var kind = contentType == CollectionTypeShows ? typeof(Series) : typeof(Movie);
                 DeleteItems(Items().Where(i => i.GetType() == kind).ToList());
-                SetLatestExclusion(lib.Id.ToString("N"), false);
                 Library!.RemoveVirtualFolder(lib.InternalId, true);
                 lock (Gate)
                 {
@@ -227,42 +225,6 @@ namespace ArrCompanion
             // The library's folder item, the parent of the Wanted items: made by a scan of this library only.
             if (Library!.FindByPath(dir, true) == null && FileSystem != null)
                 await lib.ValidateChildren(new Progress<double>(), ct, new MetadataRefreshOptions(new DirectoryService(FileSystem)), true).ConfigureAwait(false);
-            SetLatestExclusion(lib.Id.ToString("N"), true);
-        }
-
-        /// <summary>Keeps the Wanted libraries out of every user's Latest (or takes them out again).</summary>
-        internal static void SetLatestExclusion(string libraryId, bool exclude)
-        {
-            if (Users == null) return;
-            foreach (var user in Users.GetUserList(new UserQuery()))
-                SetLatestExclusion(user, libraryId, exclude);
-        }
-
-        private static void SetLatestExclusion(User user, string libraryId, bool exclude)
-        {
-            try
-            {
-                var uc = Users!.GetUserConfiguration(user);
-                var list = (uc.LatestItemsExcludes ?? Array.Empty<string>()).ToList();
-                bool has = list.Any(x => string.Equals(x.Replace("-", ""), libraryId, StringComparison.OrdinalIgnoreCase));
-                if (exclude == has) return;
-                if (exclude) list.Add(libraryId);
-                else list.RemoveAll(x => string.Equals(x.Replace("-", ""), libraryId, StringComparison.OrdinalIgnoreCase));
-                uc.LatestItemsExcludes = list.ToArray();
-                Users.UpdateConfiguration(user, uc);
-            }
-            catch (Exception ex) { Log.Warn($"Wanted: Latest of {user.Name}: {ex.Message}"); }
-        }
-
-        /// <summary>A new user: the Wanted libraries stay out of their Latest too.</summary>
-        internal static void OnUserCreated(User user)
-        {
-            if (Library == null || !Plugin.Instance.Configuration.WantedEnabled) return;
-            foreach (var dir in new[] { MoviesFolder, ShowsFolder })
-            {
-                var lib = FindLibrary(dir);
-                if (lib != null) SetLatestExclusion(user, lib.Id.ToString("N"), true);
-            }
         }
 
         // ---- Sync ----
@@ -537,7 +499,10 @@ namespace ArrCompanion
             // title as owned, and a metadata refresh could fetch it again.
             item.SetProviderId(Marker, t.Key);
             item.RemoteTrailers = t.Trailer.Length > 0 ? new[] { t.Trailer } : Array.Empty<string>();
-            item.Tags = t.Requested ? new[] { WantedTag, RequestedTag } : new[] { WantedTag };
+            // Tags others put on the item (a Home Screen Companion source's own tag, say) stay.
+            var others = (item.Tags ?? Array.Empty<string>()).Where(x => !string.Equals(x, WantedTag, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(x, RequestedTag, StringComparison.OrdinalIgnoreCase));
+            item.Tags = (t.Requested ? new[] { WantedTag, RequestedTag } : new[] { WantedTag }).Concat(others).ToArray();
             item.IsLocked = true;
         }
 

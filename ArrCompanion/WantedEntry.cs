@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 
 namespace ArrCompanion
 {
-    /// <summary>Wanted on the home screen: hearts, new users and arriving titles reach Wanted here.</summary>
+    /// <summary>Wanted on the home screen: hearts and arriving titles reach Wanted here.</summary>
     public class WantedEntry : IServerEntryPoint
     {
         private readonly ILibraryManager _library;
@@ -44,7 +44,6 @@ namespace ArrCompanion
         public void Run()
         {
             _userData.UserDataSaved += OnUserDataSaved;
-            _users.UserCreated += OnUserCreated;
             _library.ItemAdded += OnItemAdded;
             // After the library and the other plugins are up.
             _startTimer = new Timer(_ => Wanted.SyncInBackground(), null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
@@ -54,12 +53,6 @@ namespace ArrCompanion
         {
             try { Wanted.OnUserDataSaved(e); }
             catch (Exception ex) { Log.Warn("Wanted heart: " + ex.Message); }
-        }
-
-        private void OnUserCreated(object? sender, GenericEventArgs<User> e)
-        {
-            try { if (e.Argument != null) Wanted.OnUserCreated(e.Argument); }
-            catch (Exception ex) { Log.Warn("Wanted new user: " + ex.Message); }
         }
 
         private void OnItemAdded(object? sender, ItemChangeEventArgs e)
@@ -76,7 +69,6 @@ namespace ArrCompanion
         public void Dispose()
         {
             _userData.UserDataSaved -= OnUserDataSaved;
-            _users.UserCreated -= OnUserCreated;
             _library.ItemAdded -= OnItemAdded;
             _startTimer?.Dispose();
         }
@@ -109,15 +101,9 @@ namespace ArrCompanion
                     SupportsDirectStream = true,
                     SupportsTranscoding = true,
                     SupportsProbing = false,
-                    RunTimeTicks = TimeSpan.FromSeconds(10).Ticks,
-                    Bitrate = 300000,
-                    Size = new System.IO.FileInfo(clip).Length,
-                    MediaStreams = new List<MediaStream>
-                    {
-                        new MediaStream { Type = MediaStreamType.Video, Index = 0, Codec = "h264", Width = 1280, Height = 720, BitRate = 230000, IsDefault = true, PixelFormat = "yuv420p", Profile = "High" },
-                        new MediaStream { Type = MediaStreamType.Audio, Index = 1, Codec = "aac", Channels = 2, SampleRate = 48000, BitRate = 64000, IsDefault = true }
-                    },
-                    DefaultAudioStreamIndex = 1
+                    // No run time and no streams: the detail page shows no length, "Ends at" or video line.
+                    RunTimeTicks = null,
+                    MediaStreams = new List<MediaStream>()
                 }
             });
         }
