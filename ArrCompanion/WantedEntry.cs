@@ -26,9 +26,10 @@ namespace ArrCompanion
         private Timer? _startTimer;
 
         public WantedEntry(ILibraryManager library, IUserManager users, IUserDataManager userData, IFileSystem fileSystem, IJsonSerializer json, ILogManager logManager,
-            ISessionManager sessions, IMediaEncoder mediaEncoder)
+            ISessionManager sessions, IMediaEncoder mediaEncoder, MediaBrowser.Model.Activity.IActivityManager activity)
         {
             Wanted.Sessions = sessions;
+            Wanted.Activity = activity;
 #pragma warning disable CS0618 // IFfmpegManager is newer than Emby 4.9
             try { Wanted.EncoderPath = mediaEncoder.EncoderPath; } catch (Exception) { }
 #pragma warning restore CS0618

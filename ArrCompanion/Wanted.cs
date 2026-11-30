@@ -501,7 +501,10 @@ namespace ArrCompanion
             item.Name = t.Name;
             item.ProductionYear = t.Year;
             item.PremiereDate = t.Year > 0 ? new DateTimeOffset(t.Year.Value, 1, 1, 0, 0, 0, TimeSpan.Zero) : (DateTimeOffset?)null;
-            item.Overview = t.Overview;
+            // The note first, on its own line: what the heart does (or that it was requested). Emby's apps show
+            // the overview as HTML (a plain line break is lost), so the break is a <br>; the note's own <, > and & are escaped.
+            var note = WantedText.NoteOf(Plugin.Instance.Configuration, t.Requested).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+            item.Overview = string.IsNullOrWhiteSpace(t.Overview) ? note : note + "<br><br>" + t.Overview;
             // Only the plugin's own id: with IMDb / TMDb ids other plugins and auto-collections would take the
             // title as owned, and a metadata refresh could fetch it again.
             item.SetProviderId(Marker, t.Key);
@@ -542,8 +545,10 @@ namespace ArrCompanion
                 Directory.CreateDirectory(ImagesFolder);
                 var id = FileId(t.Key);
                 var state = t.Requested ? "requested" : "wanted";
+                var label = WantedText.BadgeOf(Plugin.Instance.Configuration, t.Requested);
                 var source = Path.Combine(ImagesFolder, id + ".source.jpg");
-                var drawn = Path.Combine(ImagesFolder, id + "." + state + ".jpg");
+                // Keyed on the words too: new words in the settings draw the posters again.
+                var drawn = Path.Combine(ImagesFolder, id + "." + state + "-" + FileId(label).Substring(0, 8) + ".jpg");
                 // TMDb's image server in the size a poster needs, whatever size the lookup gave.
                 var url = System.Text.RegularExpressions.Regex.Replace(Posters.Url(t.Poster, "w500"), @"(image\.tmdb\.org/t/p/)[^/]+/", "$1w500/");
                 var sourceMark = Path.Combine(ImagesFolder, id + ".source.txt");
@@ -562,9 +567,11 @@ namespace ArrCompanion
                 }
                 if (!File.Exists(drawn))
                 {
-                    var art = Badge.Draw(File.Exists(source) ? File.ReadAllBytes(source) : null, t.Name, t.Requested);
+                    var art = Badge.Draw(File.Exists(source) ? File.ReadAllBytes(source) : null, t.Name, t.Requested, label);
                     if (art == null) return Array.Empty<ItemImageInfo>();
                     File.WriteAllBytes(drawn, art);
+                    // The same state drawn with other words before: gone.
+                    foreach (var old in Directory.GetFiles(ImagesFolder, id + "." + state + "*.jpg").Where(f => !SamePath(f, drawn))) File.Delete(old);
                 }
                 return new[] { new ItemImageInfo { Path = drawn, Type = ImageType.Primary, DateModified = File.GetLastWriteTimeUtc(drawn) } };
             }
@@ -602,7 +609,13 @@ namespace ArrCompanion
         internal static string? EncoderPath;
         private const int ClipSeconds = 10;
 
-        internal static string ClipPath(bool requested) => Path.Combine(ImagesFolder, requested ? "clip-requested.mp4" : "clip-wanted.mp4");
+        /// <summary>The clip for a state, keyed on its words: new words in the settings make a new clip.</summary>
+        internal static string ClipPath(bool requested)
+        {
+            var c = Plugin.Instance.Configuration;
+            return Path.Combine(ImagesFolder, (requested ? "clip-requested-" : "clip-wanted-")
+                + FileId(WantedText.Line1(c, requested) + "\n" + WantedText.Line2(c, requested)).Substring(0, 8) + ".mp4");
+        }
 
         /// <summary>The Wanted and Requested clips, made once with Emby's ffmpeg from a drawn card.</summary>
         internal static async Task EnsureClipsAsync(CancellationToken ct)
@@ -613,9 +626,10 @@ namespace ArrCompanion
             {
                 var clip = ClipPath(requested);
                 if (File.Exists(clip) && new FileInfo(clip).Length > 0) continue;
-                var card = Badge.Card(requested);
+                var config = Plugin.Instance.Configuration;
+                var card = Badge.Card(requested, WantedText.Line1(config, requested), WantedText.Line2(config, requested));
                 if (card == null) continue;
-                var png = Path.Combine(ImagesFolder, requested ? "clip-requested.png" : "clip-wanted.png");
+                var png = Path.ChangeExtension(clip, ".png");
                 File.WriteAllBytes(png, card);
                 var tmp = clip + ".tmp.mp4";
                 var args = $"-y -hide_banner -loglevel error -loop 1 -framerate 25 -i \"{png}\" -f lavfi -i anullsrc=r=48000:cl=stereo -t {ClipSeconds} "
@@ -630,6 +644,9 @@ namespace ArrCompanion
                 if (File.Exists(clip)) File.Delete(clip);
                 File.Move(tmp, clip);
                 Log.Info("Wanted: made " + clip);
+                // The clips made with other words before: gone.
+                foreach (var old in Directory.GetFiles(ImagesFolder, (requested ? "clip-requested" : "clip-wanted") + "*")
+                    .Where(f => !SamePath(f, clip) && !SamePath(f, png))) { try { File.Delete(old); } catch (IOException) { } }
             }
         }
 
@@ -674,6 +691,45 @@ namespace ArrCompanion
                     _ = Sessions.SendMessageCommand(null, s.Id, new MessageCommand { Header = "Arr Companion", Text = safe, TimeoutMs = 6000 }, CancellationToken.None);
             }
             catch (Exception ex) { Log.Debug("Wanted: message to " + user.Name + ": " + ex.Message); }
+        }
+
+        internal static MediaBrowser.Model.Activity.IActivityManager? Activity;
+
+        /// <summary>
+        /// A request reaches the admins: an entry in Emby's Activity log (the Dashboard) and a line on the
+        /// admins' open clients, best effort. Setting "Tell the admins", on by default.
+        /// </summary>
+        private static void NotifyAdmins(User user, BaseItem item, string title)
+        {
+            if (!Plugin.Instance.Configuration.WantedNotifyAdmins) return;
+            var text = user.Name + " requested " + title;
+            try
+            {
+                Activity?.Create(new MediaBrowser.Model.Activity.ActivityLogEntry
+                {
+                    Name = text,
+                    Type = "ArrCompanionRequest",
+                    ShortOverview = Plugin.Instance.Configuration.WantedMode == WantedRequestMode.Queue || Plugin.Instance.Configuration.InstanceFor(ArrKind.For(item is Series ? MediaType.Show : MediaType.Movie)) == null
+                        ? "Waiting on the Missing tab of Arr Companion" : "Sent to Sonarr / Radarr",
+                    // Emby keys activity entries on internal ids.
+                    ItemId = item.InternalId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    UserId = user.InternalId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Severity = MediaBrowser.Model.Logging.LogSeverity.Info
+                });
+            }
+            catch (Exception ex) { Log.Warn("Wanted: activity entry: " + ex.Message); }
+            if (Sessions == null || Users == null) return;
+            try
+            {
+                var safe = System.Net.WebUtility.HtmlEncode(text);
+                foreach (var s in Sessions.Sessions.Where(x => x.IsActive && x.UserInternalId != user.InternalId).ToList())
+                {
+                    var u = Users.GetUserById(s.UserInternalId);
+                    if (u?.Policy?.IsAdministrator != true) continue;
+                    _ = Sessions.SendMessageCommand(null, s.Id, new MessageCommand { Header = "Arr Companion", Text = safe, TimeoutMs = 8000 }, CancellationToken.None);
+                }
+            }
+            catch (Exception ex) { Log.Debug("Wanted: message to the admins: " + ex.Message); }
         }
 
         internal static void OnUserDataSaved(UserDataSaveEventArgs e)
@@ -733,7 +789,9 @@ namespace ArrCompanion
                                 data.IsFavorite = false;
                                 UserData!.SaveUserData(user, item, data, UserDataSaveReason.UpdateUserRating, CancellationToken.None);
                             }
-                            Notify(user, "Requested: " + item.Name + (item.ProductionYear > 0 ? " (" + item.ProductionYear + ")" : ""));
+                            var title = item.Name + (item.ProductionYear > 0 ? " (" + item.ProductionYear + ")" : "");
+                            Notify(user, WantedText.MessageOf(Plugin.Instance.Configuration, title));
+                            NotifyAdmins(user, item, title);
                         }
                     }
                     catch (OperationCanceledException) { }
@@ -813,6 +871,33 @@ namespace ArrCompanion
                 Save();
             }
             foreach (var k in held) await MarkRequestedAsync(k, "", ct).ConfigureAwait(false);
+        }
+
+        /// <summary>Approved without Sonarr / Radarr: off the queue; the item keeps the Requested badge.</summary>
+        internal static void Approved(string key)
+        {
+            lock (Gate)
+            {
+                if (Store().Requests.RemoveAll(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase)) > 0) Save();
+            }
+        }
+
+        /// <summary>Declined on the Missing tab: off the queue, and the item shows Wanted again.</summary>
+        internal static async Task DeclineAsync(string key, CancellationToken ct)
+        {
+            Held? t;
+            lock (Gate)
+            {
+                Store().Requests.RemoveAll(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+                t = Store().Titles.FirstOrDefault(x => string.Equals(x.Key, key, StringComparison.OrdinalIgnoreCase));
+                if (t != null) { t.Requested = false; t.RequestedBy = ""; }
+                Save();
+            }
+            lock (Pending)
+                foreach (var k in LastHeart.Keys.Where(k => k.EndsWith("|" + key, StringComparison.OrdinalIgnoreCase)).ToList()) LastHeart.Remove(k);
+            if (t == null) return;
+            var item = Items().FirstOrDefault(i => string.Equals(i.GetProviderId(Marker), key, StringComparison.OrdinalIgnoreCase));
+            if (item != null) await UpdateItemAsync(item, t, ct).ConfigureAwait(false);
         }
 
         /// <summary>Hidden on the Missing tab: its requests go (the item goes at the next sync).</summary>

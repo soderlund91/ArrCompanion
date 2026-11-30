@@ -278,7 +278,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var mine = 0, other = 0;
         codes.forEach(function (c) { if (isMine(c)) mine += counts[c]; else other += counts[c]; });
         sel.innerHTML = option('', 'Any language', !current)
-            + option('@mine', 'Your languages · ' + mine, current === '@mine')
+            + option('@mine', 'Watched languages · ' + mine, current === '@mine')
             + option('@other', 'Other languages · ' + other, current === '@other')
             + codes.map(function (c) { return option(c, names[c] + ' · ' + counts[c], c === current); }).join('')
             + (unknown && codes.length ? option('?', 'Not known · ' + unknown, current === '?') : '');
@@ -353,7 +353,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // The languages the page knows a name for: the titles', and any a rule names.
-    // all: every language the server has a name for (Settings › Your languages).
+    // all: every language the server has a name for (Settings › Languages your users watch).
     function langNames(all) {
         var names = {};
         ((state.catalog && state.catalog.Rows) || []).forEach(function (r) { if (r.Language) names[r.Language] = r.LanguageName || r.Language; });
@@ -606,9 +606,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function statusPill(row) {
         var k = kindOf(row.Type);
         if (row.Status === 'ignored') return '<span class="ac-pill neutral">Hidden</span>';
+        var req = requestOf(row.Key);
+        if (req) return '<span class="ac-pill warn"><i class="md-icon" style="font-size:1em;vertical-align:-2px;margin-right:3px;">favorite</i>Requested by ' + esc((req.Users || []).join(', ')) + ' · ' + esc(formatDate(req.AtUtc)) + '</span>';
         if (row.Status === 'noServer') return '<span class="ac-pill warn">No ' + k.label + ' set up</span>';
-        var req = row.Status !== 'ignored' && requestOf(row.Key);
-        if (req) return '<span class="ac-pill warn" title="' + esc('Requested ' + formatDate(req.AtUtc)) + '"><i class="md-icon" style="font-size:1em;vertical-align:-2px;margin-right:3px;">favorite</i>' + esc((req.Users || []).join(', ')) + '</span>';
         if (row.AddedBefore && row.Status !== 'inArr') return '<span class="ac-pill neutral" title="Added once by Arr Companion and since removed. Rules leave it alone.">Added before</span>';
         return '';
     }
@@ -629,7 +629,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var rowCls = (selectable ? ' selectable' : '') + (picked ? ' selected' : '');
         var ignoreBtn = '<button type="button" class="ac-btn small ghost" data-action="ignore" data-key="' + esc(r.Key) + '" title="Hide: not shown as missing, and no rule adds it. Hidden titles are under Show hidden."><i class="md-icon">visibility_off</i></button>';
         var unignoreBtn = '<button type="button" class="ac-btn small ghost" data-action="unignore" data-key="' + esc(r.Key) + '" title="Show it again"><i class="md-icon">visibility</i>' + (grid ? '' : 'Unhide') + '</button>';
-        var actions = arrPill(r) + (isOpen(r) ? ignoreBtn : r.Status === 'ignored' ? unignoreBtn : '');
+        var req = r.Status !== 'ignored' && requestOf(r.Key);
+        // A request waiting: Approve (to Radarr / Sonarr when set up) and Decline, in place of Add.
+        var actions = req
+            ? '<button type="button" class="ac-arr add" data-action="approve" data-key="' + esc(r.Key) + '"><i class="md-icon">check</i>Approve</button>'
+              + '<button type="button" class="ac-btn small ghost" data-action="decline" data-key="' + esc(r.Key) + '"><i class="md-icon">close</i>' + (grid ? '' : 'Decline') + '</button>'
+            : arrPill(r) + (isOpen(r) ? ignoreBtn : r.Status === 'ignored' ? unignoreBtn : '');
         var dim = r.Status === 'inArr' || r.Status === 'ignored' ? ' dim' : '';
         var best = bestPlace(r, list);
         var rank = best && best.Rank != null ? best.Rank : null;
@@ -795,6 +800,23 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var showHidden = view.querySelector('#acShowHidden');
         showHidden.style.display = viewingHidden || hidden ? '' : 'none';
         showHidden.innerHTML = viewingHidden ? '<i class="md-icon">arrow_back</i>Back to missing' : '<i class="md-icon">visibility</i>Show hidden (' + hidden + ')';
+    }
+
+    // A Wanted request: Approve adds it with the Add dialog when Radarr / Sonarr is set up (which ends the
+    // request), else takes it off the queue; Decline takes it off and the poster shows Wanted again.
+    function approveRequest(view, key) {
+        var row = (state.catalog && state.catalog.Rows || []).filter(function (r) { return r.Key === key; })[0];
+        if (row && row.Status !== 'noServer' && isSetUp(instanceOf(kindOf(row.Type).kind))) { openAddDialog(view, [key]); return; }
+        api('ArrCompanion/Wanted/Approve', 'POST', { Key: key }).then(function () {
+            toast('Approved');
+            return loadWanted().then(function () { renderMissing(view, true); });
+        }).catch(function (err) { toast('Failed: ' + err.message); });
+    }
+    function declineRequest(view, key) {
+        api('ArrCompanion/Wanted/Decline', 'POST', { Key: key }).then(function () {
+            toast('Declined');
+            return loadWanted().then(function () { renderMissing(view, true); });
+        }).catch(function (err) { toast('Failed: ' + err.message); });
     }
 
     function ignore(view, keys, on) {
@@ -974,7 +996,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             + (r.MinYear > 0 ? ' from ' + r.MinYear : '')
             + ((r.Languages || []).length ? ' in ' + langs(r.Languages) : '')
             + ((r.ExcludeLanguages || []).length ? ' not in ' + langs(r.ExcludeLanguages) : '')
-            + (r.MyLanguagesMode === 'only' ? ' in your languages' : r.MyLanguagesMode === 'not' ? ' not in your languages' : '')
+            + (r.MyLanguagesMode === 'only' ? ' in watched languages' : r.MyLanguagesMode === 'not' ? ' not in watched languages' : '')
             + (r.MinMatch > 0 ? ', match at least ' + r.MinMatch + '%' : '')
             + (r.MinImdb > 0 ? ', IMDb at least ' + Number(r.MinImdb).toFixed(1) : '')
             + (r.MinRt > 0 ? ', Rotten Tomatoes at least ' + r.MinRt + '%' : '')
@@ -1020,8 +1042,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             + '<div class="ac-rule-grid ac-rule-grid-wide">'
             + langField('Only these languages', 'Languages', r.Languages)
             + langField('Not these languages', 'ExcludeLanguages', r.ExcludeLanguages)
-            + '<label class="ac-field"><span>Your languages</span><select class="ac-select" data-r="MyLanguagesMode">'
-                + option('', 'Any', !r.MyLanguagesMode) + option('only', 'Only your languages', r.MyLanguagesMode === 'only') + option('not', 'Not your languages', r.MyLanguagesMode === 'not') + '</select></label>'
+            + '<label class="ac-field"><span>Watched languages</span><select class="ac-select" data-r="MyLanguagesMode">'
+                + option('', 'Any', !r.MyLanguagesMode) + option('only', 'Only watched languages', r.MyLanguagesMode === 'only') + option('not', 'Not watched languages', r.MyLanguagesMode === 'not') + '</select></label>'
             + '<label class="ac-field"><span>Match at least % (0 = any)</span><input type="number" min="0" max="100" class="ac-input" data-r="MinMatch" value="' + (r.MinMatch || 0) + '" /></label>'
             + '<label class="ac-field"><span>IMDb at least (0 = any)</span><input type="number" min="0" max="10" step="0.1" class="ac-input" data-r="MinImdb" value="' + (r.MinImdb || 0) + '" /></label>'
             + '<label class="ac-field"><span>Rotten Tomatoes at least % (0 = any)</span><input type="number" min="0" max="100" class="ac-input" data-r="MinRt" value="' + (r.MinRt || 0) + '" /></label>'
@@ -1247,6 +1269,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
     // ---- Wanted on the home screen ----
 
+    // The words Wanted shows; an empty field keeps the default (shown in the field).
+    var WANTED_TEXTS = [
+        ['WantedTextBadge', 'Badge', 'WANTED', 'WantedTextRequestedBadge', 'REQUESTED'],
+        ['WantedTextCardLine1', 'Play card, line 1', 'NOT IN THE LIBRARY YET', 'WantedTextRequestedLine1', 'REQUESTED'],
+        ['WantedTextCardLine2', 'Play card, line 2', 'ADD IT TO YOUR FAVOURITES TO REQUEST IT', 'WantedTextRequestedLine2', 'IT WILL BE HERE WHEN IT HAS BEEN DOWNLOADED'],
+        ['WantedTextNote', 'Description', 'Not in the library yet. Press \u2665 to request it.', 'WantedTextRequestedNote', 'Requested. It will appear in the library once it\'s downloaded.']
+    ];
+    function textInput(key, label, def, value) {
+        return '<div class="inputContainer"><input is="emby-input" type="text" data-s="' + key + '" label="' + esc(label) + '" placeholder="' + esc(def) + '" value="' + esc(value || '') + '" /></div>';
+    }
+
     function renderWanted(view) {
         var c = state.config;
         var users = (state.wanted && state.wanted.Users) || [];
@@ -1271,7 +1304,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             + '<div class="ac-user-list" id="acWantedUsers">'
             + (users.length ? '<div class="ac-user-row ac-user-all">' + checkbox('data-wuser-all', users.length > 0 && users.every(function (u) { return allowed.indexOf(u.Id) >= 0; }), 'Select all') + '</div>' + userRows
                 : '<div class="ac-muted">No users found.</div>')
-            + '</div>';
+            + '</div>'
+            + '<div style="margin-top: 12px;"></div>' + settingsCheckbox('data-s="WantedNotifyAdmins"', c.WantedNotifyAdmins !== false, 'Tell the admins about each request (Activity log and a message)')
+            + '<div class="ac-eyebrow" style="margin: 16px 0 8px;">Words shown in Emby</div>'
+            + '<div class="ac-texts"><div class="ac-texts-head">Wanted</div><div class="ac-texts-head">Requested</div>'
+            + WANTED_TEXTS.map(function (t) {
+                return textInput(t[0], t[1], t[2], c[t[0]]) + textInput(t[3], t[1], t[4], c[t[3]]);
+            }).join('')
+            + '</div>'
+            + textInput('WantedTextMessage', 'Message to the user', 'Requested: {title}', c.WantedTextMessage);
         renderWantedLists(view, c.WantedLists || []);
     }
     function readWantedLists(view) {
@@ -1411,6 +1452,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             server.WantedMode = w.querySelector('[data-s="WantedMode"]').value;
             server.WantedLists = wantedLists;
             server.WantedUsers = wantedUsers;
+            server.WantedNotifyAdmins = w.querySelector('[data-s="WantedNotifyAdmins"]').checked;
+            WANTED_TEXTS.forEach(function (t) { [t[0], t[3]].forEach(function (k) { server[k] = w.querySelector('[data-s="' + k + '"]').value.trim(); }); });
+            server.WantedTextMessage = w.querySelector('[data-s="WantedTextMessage"]').value.trim();
         }).then(function () {
             toast('Settings saved');
             view._acSettingsSaved = saving;
@@ -1507,6 +1551,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (action === 'add') openAddDialog(view, [key]);
             else if (action === 'ignore') ignore(view, [key], true);
             else if (action === 'unignore') ignore(view, [key], false);
+            else if (action === 'approve') approveRequest(view, key);
+            else if (action === 'decline') declineRequest(view, key);
         });
         // Every title the filters let through, also the ones not drawn yet; only the drawn rows' boxes change.
         view.querySelector('#acSelectAll').addEventListener('change', function (e) {

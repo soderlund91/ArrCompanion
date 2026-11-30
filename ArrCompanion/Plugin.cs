@@ -48,7 +48,7 @@ namespace ArrCompanion
         }
 
         private static string WantedSettings(PluginConfiguration c) => string.Join("|", c.WantedEnabled, c.WantedMovies, c.WantedShows, c.WantedMax,
-            string.Join(",", c.WantedLists ?? new List<string>()), string.Join(",", c.Ignored ?? new List<string>()));
+            string.Join(",", c.WantedLists ?? new List<string>()), string.Join(",", c.Ignored ?? new List<string>()), WantedText.Signature(c));
 
         /// <summary>Uninstalled: the Wanted libraries and items go too (nothing plays them without the plugin).</summary>
         public override void OnUninstalling()

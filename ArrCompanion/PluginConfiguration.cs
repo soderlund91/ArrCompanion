@@ -42,6 +42,18 @@ namespace ArrCompanion
         public List<string> WantedUsers { get; set; } = new List<string>();   // user ids (N) whose heart requests
         public string WantedMode { get; set; } = WantedRequestMode.Direct;    // direct | queue
         public int WantedGraceSeconds { get; set; } = 60;                     // a heart taken back within this sends nothing
+        public bool WantedNotifyAdmins { get; set; } = true;                  // a request: an Activity log entry and a message to admins
+
+        // The words Wanted puts on the posters, the Play card, the description and the message; empty = the default.
+        public string WantedTextBadge { get; set; } = "";
+        public string WantedTextRequestedBadge { get; set; } = "";
+        public string WantedTextCardLine1 { get; set; } = "";
+        public string WantedTextCardLine2 { get; set; } = "";
+        public string WantedTextRequestedLine1 { get; set; } = "";
+        public string WantedTextRequestedLine2 { get; set; } = "";
+        public string WantedTextNote { get; set; } = "";
+        public string WantedTextRequestedNote { get; set; } = "";
+        public string WantedTextMessage { get; set; } = "";
 
         /// <summary>Ids for new instances and rules, and a rule's server that no longer exists.</summary>
         internal void Normalize()
@@ -93,6 +105,38 @@ namespace ArrCompanion
             var ofKind = (Instances ?? new List<ArrInstance>()).Where(i => i.Kind == kind && i.IsSetUp).ToList();
             return ofKind.FirstOrDefault(i => !string.IsNullOrEmpty(instanceId) && i.Id == instanceId) ?? ofKind.FirstOrDefault();
         }
+    }
+
+    /// <summary>The words Wanted shows: the admin's own, else these defaults.</summary>
+    public static class WantedText
+    {
+        public const string Badge = "WANTED";
+        public const string RequestedBadge = "REQUESTED";
+        public const string CardLine1 = "NOT IN THE LIBRARY YET";
+        public const string CardLine2 = "ADD IT TO YOUR FAVOURITES TO REQUEST IT";
+        public const string RequestedLine1 = "REQUESTED";
+        public const string RequestedLine2 = "IT WILL BE HERE WHEN IT HAS BEEN DOWNLOADED";
+        public const string Note = "Not in the library yet. Press \u2665 to request it.";
+        public const string RequestedNote = "Requested. It will appear in the library once it's downloaded.";
+        public const string Message = "Requested: {title}";
+
+        private static string Or(string? own, string fallback) => string.IsNullOrWhiteSpace(own) ? fallback : own!.Trim();
+
+        internal static string BadgeOf(PluginConfiguration c, bool requested) => requested ? Or(c.WantedTextRequestedBadge, RequestedBadge) : Or(c.WantedTextBadge, Badge);
+        internal static string Line1(PluginConfiguration c, bool requested) => requested ? Or(c.WantedTextRequestedLine1, RequestedLine1) : Or(c.WantedTextCardLine1, CardLine1);
+        internal static string Line2(PluginConfiguration c, bool requested) => requested ? Or(c.WantedTextRequestedLine2, RequestedLine2) : Or(c.WantedTextCardLine2, CardLine2);
+        internal static string NoteOf(PluginConfiguration c, bool requested) => requested ? Or(c.WantedTextRequestedNote, RequestedNote) : Or(c.WantedTextNote, Note);
+        internal static string MessageOf(PluginConfiguration c, string title)
+        {
+            var m = Or(c.WantedTextMessage, Message);
+            return m.IndexOf("{title}", StringComparison.OrdinalIgnoreCase) >= 0
+                ? System.Text.RegularExpressions.Regex.Replace(m, "\\{title\\}", title.Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                : m + " " + title;
+        }
+
+        /// <summary>Everything that changes what is drawn or written on the items.</summary>
+        internal static string Signature(PluginConfiguration c) => string.Join("\u001F", BadgeOf(c, false), BadgeOf(c, true), Line1(c, false), Line2(c, false),
+            Line1(c, true), Line2(c, true), NoteOf(c, false), NoteOf(c, true));
     }
 
     public static class WantedRequestMode

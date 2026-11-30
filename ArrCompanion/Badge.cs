@@ -6,8 +6,8 @@ using System.Linq;
 namespace ArrCompanion
 {
     /// <summary>
-    /// The Wanted poster: the title's TMDb poster with a band across the bottom, "WANTED" in amber, or
-    /// "REQUESTED" in green once a user asked for it. Drawn with Emby's own SkiaSharp and the plugin's
+    /// The Wanted poster: the title's TMDb poster with a band across the bottom, the Wanted words in amber, or
+    /// the Requested words in green once a user asked for it. Drawn with Emby's own SkiaSharp and the plugin's
     /// font (Bebas Neue, OFL), so it looks the same on every server. A title without a poster gets a
     /// plain dark one with its name.
     /// </summary>
@@ -32,7 +32,7 @@ namespace ArrCompanion
             return _font ??= SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold) ?? SKTypeface.Default;
         }
 
-        internal static byte[]? Draw(byte[]? poster, string title, bool requested)
+        internal static byte[]? Draw(byte[]? poster, string title, bool requested, string label)
         {
             try
             {
@@ -58,20 +58,14 @@ namespace ArrCompanion
                             c.DrawRect(rect, fill);
                         using (var text = new SKPaint
                         {
-                            IsAntialias = true, Typeface = Font(), TextSize = band * 0.78f, TextAlign = SKTextAlign.Center,
+                            IsAntialias = true, Typeface = Font(), TextSize = band * 0.78f,
                             Color = requested ? SKColors.White : new SKColor(0x1B, 0x1B, 0x1B)
                         })
                         {
-                            var label = requested ? "REQUESTED" : "WANTED";
-                            text.TextScaleX = 1f;
-                            // A little letter spacing: Bebas Neue is narrow. Drawn letter by letter from the left.
-                            float gap = text.TextSize * 0.12f;
-                            var widths = label.Select(ch => text.MeasureText(ch.ToString())).ToList();
-                            float x = (w - (widths.Sum() + gap * (label.Length - 1))) / 2f;
+                            // A little letter spacing: Bebas Neue is narrow. Smaller when the words are wider than the band.
                             var fm = text.FontMetrics;
                             float y = rect.MidY - (fm.Ascent + fm.Descent) / 2f;
-                            text.TextAlign = SKTextAlign.Left;
-                            for (int n = 0; n < label.Length; n++) { c.DrawText(label[n].ToString(), x, y, text); x += widths[n] + gap; }
+                            DrawLine(c, label, w / 2f, y, text, 0.12f, w * 0.92f);
                         }
                         using (var img = surface.Snapshot())
                         using (var data = img.Encode(SKEncodedImageFormat.Jpeg, 90))
@@ -87,7 +81,8 @@ namespace ArrCompanion
         }
 
         /// <summary>The placeholder clip's picture (1280×720 PNG): what Play shows for a Wanted title.</summary>
-        internal static byte[]? Card(bool requested)
+        /// <summary>The placeholder clip's picture (1280×720 PNG): what Play shows for a Wanted title.</summary>
+        internal static byte[]? Card(bool requested, string line1, string line2)
         {
             try
             {
@@ -103,10 +98,10 @@ namespace ArrCompanion
                     }
                     var accent = requested ? new SKColor(0x4C, 0xAF, 0x50) : new SKColor(0xF2, 0xA9, 0x00);
                     using (var bar = new SKPaint { Color = accent }) c.DrawRect(new SKRect(w * 0.42f, h * 0.30f, w * 0.58f, h * 0.30f + 8), bar);
-                    using (var big = new SKPaint { IsAntialias = true, Typeface = Font(), TextSize = 96, Color = SKColors.White, TextAlign = SKTextAlign.Center })
-                        c.DrawText(requested ? "REQUESTED" : "NOT IN THE LIBRARY YET", w / 2f, h * 0.50f, big);
-                    using (var small = new SKPaint { IsAntialias = true, Typeface = Font(), TextSize = 52, Color = accent, TextAlign = SKTextAlign.Center })
-                        c.DrawText(requested ? "IT WILL BE HERE WHEN IT HAS BEEN DOWNLOADED" : "ADD IT TO YOUR FAVOURITES TO REQUEST IT", w / 2f, h * 0.64f, small);
+                    using (var big = new SKPaint { IsAntialias = true, Typeface = Font(), TextSize = 96, Color = SKColors.White })
+                        DrawLine(c, line1, w / 2f, h * 0.50f, big, 0f, w * 0.9f);
+                    using (var small = new SKPaint { IsAntialias = true, Typeface = Font(), TextSize = 52, Color = accent })
+                        DrawLine(c, line2, w / 2f, h * 0.64f, small, 0f, w * 0.9f);
                     using (var img = surface.Snapshot())
                     using (var data = img.Encode(SKEncodedImageFormat.Png, 100))
                         return data.ToArray();
@@ -116,6 +111,55 @@ namespace ArrCompanion
             {
                 Log.Warn("The Wanted clip picture could not be drawn: " + ex.Message);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// One line centred on x, letter by letter: a letter the plugin's font lacks (an accent it has not,
+        /// a non-Latin script) comes from a system font that has it. Made smaller to fit maxWidth.
+        /// </summary>
+        private static void DrawLine(SKCanvas c, string text, float centreX, float y, SKPaint paint, float spacing, float maxWidth)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var own = paint.Typeface ?? Font();
+            var parts = new System.Collections.Generic.List<(string Text, SKTypeface Face)>();
+            for (int i = 0; i < text.Length; i += char.IsSurrogatePair(text, i) ? 2 : 1)
+            {
+                int cp = char.ConvertToUtf32(text, i);
+                var s = char.ConvertFromUtf32(cp);
+                parts.Add((s, cp == ' ' || own.ContainsGlyph(cp) ? own : Fallback(cp) ?? own));
+            }
+            float size = paint.TextSize;
+            float Width(float sz)
+            {
+                float total = 0;
+                foreach (var p in parts) { paint.Typeface = p.Face; paint.TextSize = sz; total += paint.MeasureText(p.Text); }
+                return total + sz * spacing * (parts.Count - 1);
+            }
+            var width = Width(size);
+            if (width > maxWidth) { size *= maxWidth / width; width = Width(size); }
+            paint.TextSize = size;
+            paint.TextAlign = SKTextAlign.Left;
+            float x = centreX - width / 2f;
+            foreach (var p in parts)
+            {
+                paint.Typeface = p.Face;
+                c.DrawText(p.Text, x, y, paint);
+                x += paint.MeasureText(p.Text) + size * spacing;
+            }
+            paint.Typeface = own;
+        }
+
+        private static readonly System.Collections.Generic.Dictionary<int, SKTypeface?> Fallbacks = new System.Collections.Generic.Dictionary<int, SKTypeface?>();
+
+        private static SKTypeface? Fallback(int codepoint)
+        {
+            lock (Fallbacks)
+            {
+                if (Fallbacks.TryGetValue(codepoint, out var f)) return f;
+                try { f = SKFontManager.Default.MatchCharacter("Arial", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright, null, codepoint); }
+                catch (Exception ex) { Log.Debug("Badge fallback font: " + ex.Message); f = null; }
+                return Fallbacks[codepoint] = f;
             }
         }
 
@@ -140,7 +184,7 @@ namespace ArrCompanion
                 }
                 if (line.Length > 0) lines.Add(line);
                 float lh = p.TextSize * 1.05f, y = h * 0.42f - (lines.Count - 1) * lh / 2f;
-                foreach (var l in lines) { c.DrawText(l, w / 2f, y, p); y += lh; }
+                foreach (var l in lines) { DrawLine(c, l, w / 2f, y, p, 0f, w * 0.92f); y += lh; }
             }
         }
     }

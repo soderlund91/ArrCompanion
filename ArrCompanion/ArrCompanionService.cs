@@ -168,6 +168,21 @@ namespace ArrCompanion
 
     public class UserOption { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public bool IsAdmin { get; set; } }
 
+    // A request on the Missing tab: approved without Sonarr / Radarr (off the queue), or declined (the item shows Wanted again).
+    [Route("/ArrCompanion/Wanted/Approve", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class WantedApproveRequest : IReturnVoid
+    {
+        public string Key { get; set; } = "";
+    }
+
+    [Route("/ArrCompanion/Wanted/Decline", "POST")]
+    [Authenticated(Roles = "Admin")]
+    public class WantedDeclineRequest : IReturnVoid
+    {
+        public string Key { get; set; } = "";
+    }
+
     [Route("/ArrCompanion/Wanted/Sync", "POST")]
     [Authenticated(Roles = "Admin")]
     public class WantedSyncRequest : IReturnVoid
@@ -368,6 +383,10 @@ namespace ArrCompanion
                 .Select(u => new UserOption { Id = u.Id.ToString("N"), Name = u.Name, IsAdmin = u.Policy?.IsAdministrator == true })
                 .OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ToList()
         };
+
+        public void Post(WantedApproveRequest request) => Wanted.Approved(request.Key ?? "");
+
+        public async Task Post(WantedDeclineRequest request) => await Wanted.DeclineAsync(request.Key ?? "", CancellationToken.None).ConfigureAwait(false);
 
         public async Task Post(WantedSyncRequest request) => await Wanted.ApplyAsync(CancellationToken.None).ConfigureAwait(false);
 

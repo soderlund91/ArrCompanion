@@ -428,6 +428,10 @@
         @media (max-width: 720px) {
             .ac-filters { flex-wrap: wrap; }
         }
+        .ac-texts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+        .ac-texts .inputContainer { margin-bottom: 0.9em; }
+        .ac-texts-head { font-size: 0.85em; color: var(--theme-text-secondary); margin-bottom: 4px; }
+        @media (max-width: 640px) { .ac-texts { grid-template-columns: 1fr; } .ac-texts-head { display: none; } }
         .ac-user-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; padding: 4px 0; }
         .ac-user-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px; border-radius: 4px; transition: background 0.15s; }
         .ac-user-row:hover { background: rgba(128,128,128,0.08); }
@@ -574,11 +578,11 @@
                             </div>
                         </div>
 
-                        <div class="ac-eyebrow" style="margin: 18px 0 8px;">Languages</div>
+                        <div class="ac-eyebrow" style="margin: 18px 0 8px;">Film languages</div>
                         <div class="ac-section">
                             <div class="ac-section-header" data-fold="languages">
                                 <i class="md-icon ac-section-icon">translate</i>
-                                <span class="ac-section-title">Your languages</span>
+                                <span class="ac-section-title">Languages your users watch</span>
                                 <i class="md-icon ac-chevron">expand_more</i>
                             </div>
                             <div class="ac-section-body" style="display:none;">
@@ -670,7 +674,7 @@
                     <p>Every title on the file that is not in the library, with its poster and its place on each list ("Trending #1"). Filter by list, top places and All / Movies / Shows, search by title or IMDb id, sort, and switch between the list and posters.</p>
                     <p><em>+ Radarr</em> / <em>+ Sonarr</em> adds a title; <em>✓ Radarr</em> / <em>✓ Sonarr</em> means it is there already (point at it for monitored, downloaded or episodes). <em>In Sonarr / Radarr</em> also shows the titles Sonarr or Radarr has but the library does not have yet; the browser remembers it.</p>
                     <p>Click rows to select them, then <em>Add selected</em> or <em>Hide</em>. Hidden titles are under <em>Show hidden</em>; rules leave them alone. The Add dialog picks the root folder, quality profile, monitoring and search; it starts on the root folder last added to on that server, else the one under Settings.</p>
-                    <p>Each title shows its original language ("Chinese", "Korean"), from TMDb with the poster; point at it for its countries. It is green in one of your languages (Settings › <em>Your languages</em>, English unless changed), orange in any other, grey when it is not known. Filter by language with <em>Any language</em>: one language, <em>Your languages</em> or <em>Other languages</em>.</p>
+                    <p>Each title shows its original language ("Chinese", "Korean"), from TMDb with the poster; point at it for its countries. It is green in one of the languages your users watch (Settings › <em>Languages your users watch</em>, English unless changed), orange in any other, grey when it is not known. Filter by language with <em>Any language</em>: one language, <em>Watched languages</em> or <em>Other languages</em>.</p>
                     <p><em>Match 82%</em> is how well a title fits what everyone on this server watched in the last 180 days (Emby's played marks of all users, recent plays counting more): its genres, original language, country and main cast and director against those of the watched movies and shows. Point at it for the reason; sort with <em>Best match</em>, or filter with <em>Any match</em>: exactly 100%, 90% and up down to 30% and up, or under 30% (titles without a match yet only show under <em>Any match</em>). It shows once the server has watch history. Its colour: 70% and up green, 50–69% teal, 30–49% amber, below 30% red.</p>
                     <p>Ratings from MDBList, with the MDBList key set in Home Screen Companion: <em>IMDb 8.4</em>, <em>RT 94%</em> and the others picked under Settings › <em>Ratings shown</em> (the posters show IMDb and Rotten Tomatoes). Sort by <em>Highest IMDb</em>, <em>Highest RT</em> or <em>Highest MDBList score</em> (unrated titles last), or filter with <em>Any rating</em>. They are looked up in the background, up to 200 titles per request, and kept for 7 days.</p>
                     <p>The tab opens at once with what Sonarr and Radarr held the last time they were read, reads them again meanwhile and updates the rows when they answer. Languages and match scores are looked up in the background the same way, and kept.</p>
@@ -678,7 +682,7 @@
 
                 <div class="ac-help-section"><i class="md-icon">rule</i><span>Rules</span></div>
                 <div class="ac-help-text">
-                    <p>A rule takes a list (or any list), movies, shows or both, the top places, and optionally a first year, a limit per run, only these languages, not these languages, only or not your languages (as set under Settings), a lowest match, and a lowest IMDb rating or Rotten Tomatoes score. <em>Preview</em> shows what it picks, and why it picks nothing. Rules use the root folder and quality profile set under Settings.</p>
+                    <p>A rule takes a list (or any list), movies, shows or both, the top places, and optionally a first year, a limit per run, only these languages, not these languages, only or not <em>Watched languages</em> (Settings › <em>Languages your users watch</em>), a lowest match, and a lowest IMDb rating or Rotten Tomatoes score. <em>Preview</em> shows what it picks, and why it picks nothing. Rules use the root folder and quality profile set under Settings.</p>
                     <p>A rule with a language, match or rating condition leaves out titles whose language, match or rating is not known yet.</p>
                     <p>They run on the scheduled task <em>Arr Companion › Run rules</em> (every 6 hours) and, when that is on, a few minutes after the file changes. <em>Save and run now</em> shows what they pick and asks before adding. A title a rule has added once is never added again.</p>
                 </div>
@@ -692,14 +696,16 @@
                 <div class="ac-help-text">
                     <p>Shows the missing titles to your users in Emby itself. Turned on under Settings › <em>Wanted on the home screen</em>, Arr Companion makes two libraries, <em>Wanted Movies</em> and <em>Wanted Shows</em>, with one item per missing title (no file): its poster with a <em>WANTED</em> band, overview and trailer. Pick movies, shows, which lists and how many titles. Arr Companion changes no user's settings or home screen: the libraries are like any library you add, so who sees them (and whether they show in <em>My Media</em> and <em>Latest</em>) is up to you, in Emby's library access and each user's home screen settings.</p>
                     <p>A home row in Home Screen Companion: add a source of type <em>Smart Playlist</em>, rule <em>Tag</em> <em>Wanted</em>, a <em>Tag Name</em> of its own (not <em>Wanted</em>, for example <em>Wanted row</em>), <em>Add as home screen section</em> on for the users you pick, then run <em>Tag &amp; Collection Sync</em>. The row shows Wanted movies and shows together.</p>
-                    <p>A user you allow under <em>Users who can request</em> requests a title by giving it a heart (favourite). After a minute (taking the heart off within it cancels) it goes to Radarr or Sonarr with the defaults under Servers, or, with <em>Requests wait for an admin</em>, onto the Missing tab's <em>Requests</em> chip, where <em>+ Radarr</em> / <em>+ Sonarr</em> sends it and <em>Hide</em> declines it. The heart then comes off again, the band turns green (<em>REQUESTED</em>) and History shows who asked. A heart from anyone else does nothing. Play shows a 10-second card; the Trailer button plays the trailer.</p>
+                    <p>A user you allow under <em>Users who can request</em> requests a title by giving it a heart (favourite). After a minute (taking the heart off within it cancels) it goes to Radarr or Sonarr with the defaults under Servers, or, with <em>Requests wait for an admin</em>, onto the Missing tab's <em>Requests</em> chip, which shows who asked and when: <em>Approve</em> sends it to Radarr or Sonarr (or, with neither set up, takes it off the queue) and <em>Decline</em> takes it off the queue, the band going back to <em>WANTED</em>. The heart then comes off again, the band turns green (<em>REQUESTED</em>) and History shows who asked. With <em>Tell the admins about each request</em> (on by default) each request is an entry in Emby's Activity log on the Dashboard, and admins with Emby open get a short message. A heart from anyone else does nothing. Play shows a 10-second card; the Trailer button plays the trailer.</p>
                     <p>A title's item goes when it arrives in the library, is in Sonarr or Radarr (unless it was requested this way: it then stays <em>Requested</em> until it arrives), or leaves the lists. Turning it off, or uninstalling Arr Companion, removes both libraries and their items.</p>
+                    <p><strong>Words shown in Emby</strong>: the words on the poster band, the two lines of the Play card and the note at the start of the description, each for Wanted and for Requested, and the message the user gets (<em>{title}</em> is the title and year). An empty field keeps the English default. Letters the poster font lacks are drawn with a system font.</p>
+                    <p>A home row set to all libraries except some (Emby's own <em>Latest</em> and <em>Recently released</em> rows, or a row with libraries ticked) shows every library added after it was made, these two too. Untick <em>Wanted Movies</em> and <em>Wanted Shows</em> in such a row to keep them out.</p>
                 </div>
 
                 <div class="ac-help-section"><i class="md-icon">settings</i><span>Settings</span></div>
                 <div class="ac-help-text">
                     <p><strong>Servers</strong>: Sonarr and Radarr, each with its URL and API key, <em>Test Connection</em>, and the defaults for new titles (root folder, quality profile, monitoring, search). Emby's server talks to Sonarr and Radarr; the API keys never reach the browser.</p>
-                    <p><strong>List &amp; poster settings</strong>: the missing titles file (empty reads Home Screen Companion's file; a file or folder here reads that one instead) and a TMDb key for the posters and languages (empty uses Home Screen Companion's), <strong>Your languages</strong>: the languages shown green on the Missing tab; any other is shown as foreign, and <strong>Ratings shown</strong>: which ratings the Missing tab shows (IMDb and Rotten Tomatoes unless changed). Without a TMDb key, Emby's own metadata providers are asked; they give no original language, so it is only known for titles written in their own script (Chinese, Japanese, Korean, Thai, …).</p>
+                    <p><strong>List &amp; poster settings</strong>: the missing titles file (empty reads Home Screen Companion's file; a file or folder here reads that one instead) and a TMDb key for the posters and languages (empty uses Home Screen Companion's), <strong>Languages your users watch</strong>: the languages shown green on the Missing tab; any other is shown as foreign, and <strong>Ratings shown</strong>: which ratings the Missing tab shows (IMDb and Rotten Tomatoes unless changed). Without a TMDb key, Emby's own metadata providers are asked; they give no original language, so it is only known for titles written in their own script (Chinese, Japanese, Korean, Thai, …).</p>
                 </div>
 
                 <div class="ac-help-foot">
