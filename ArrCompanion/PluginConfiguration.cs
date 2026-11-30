@@ -43,6 +43,7 @@ namespace ArrCompanion
         public string WantedMode { get; set; } = WantedRequestMode.Direct;    // direct | queue
         public int WantedGraceSeconds { get; set; } = 60;                     // a heart taken back within this sends nothing
         public bool WantedNotifyAdmins { get; set; } = true;                  // a request: an Activity log entry and a message to admins
+        public bool WantedOutOfRows { get; set; }                             // the Wanted libraries kept out of users' other home rows, Latest and My Media
 
         // The words Wanted puts on the posters, the Play card, the description and the message; empty = the default.
         public string WantedTextBadge { get; set; } = "";

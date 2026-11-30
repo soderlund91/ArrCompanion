@@ -10,6 +10,7 @@ using MediaBrowser.Model.Events;
 using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Serialization;
+using MediaBrowser.Model.Tasks;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -23,11 +24,15 @@ namespace ArrCompanion
         private readonly ILibraryManager _library;
         private readonly IUserManager _users;
         private readonly IUserDataManager _userData;
+        private readonly ITaskManager _tasks;
         private Timer? _startTimer;
+        private Timer? _rowsTimer;
+        private readonly object _rowsLock = new object();
 
         public WantedEntry(ILibraryManager library, IUserManager users, IUserDataManager userData, IFileSystem fileSystem, IJsonSerializer json, ILogManager logManager,
-            ISessionManager sessions, IMediaEncoder mediaEncoder, MediaBrowser.Model.Activity.IActivityManager activity)
+            ISessionManager sessions, IMediaEncoder mediaEncoder, MediaBrowser.Model.Activity.IActivityManager activity, ITaskManager tasks)
         {
+            _tasks = tasks;
             Wanted.Sessions = sessions;
             Wanted.Activity = activity;
 #pragma warning disable CS0618 // IFfmpegManager is newer than Emby 4.9
@@ -46,6 +51,10 @@ namespace ArrCompanion
         {
             _userData.UserDataSaved += OnUserDataSaved;
             _library.ItemAdded += OnItemAdded;
+            // Wanted kept out of other home rows: again after a task (Home Screen Companion's Copy & Sync
+            // rewrites rows) and for a new user (twice: Emby's new-user page saves the settings in steps).
+            _tasks.TaskCompleted += OnTaskCompleted;
+            _users.UserCreated += OnUserCreated;
             // After the library and the other plugins are up.
             _startTimer = new Timer(_ => Wanted.SyncInBackground(), null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
         }
@@ -67,11 +76,34 @@ namespace ArrCompanion
             });
         }
 
+        private void OnTaskCompleted(object? sender, TaskCompletionEventArgs e) => RowsSoon(TimeSpan.FromSeconds(15));
+
+        private void OnUserCreated(object? sender, GenericEventArgs<User> e)
+        {
+            RowsSoon(TimeSpan.FromSeconds(5));
+            Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ => RowsSoon(TimeSpan.Zero));
+        }
+
+        // Debounced: one run after the last event.
+        private void RowsSoon(TimeSpan delay)
+        {
+            var c = Plugin.Instance?.Configuration;
+            if (c == null || !c.WantedEnabled || !c.WantedOutOfRows) return;
+            lock (_rowsLock)
+            {
+                if (_rowsTimer == null) _rowsTimer = new Timer(_ => WantedOutOfRows.Apply(), null, delay, Timeout.InfiniteTimeSpan);
+                else _rowsTimer.Change(delay, Timeout.InfiniteTimeSpan);
+            }
+        }
+
         public void Dispose()
         {
             _userData.UserDataSaved -= OnUserDataSaved;
             _library.ItemAdded -= OnItemAdded;
+            _tasks.TaskCompleted -= OnTaskCompleted;
+            _users.UserCreated -= OnUserCreated;
             _startTimer?.Dispose();
+            _rowsTimer?.Dispose();
         }
     }
 

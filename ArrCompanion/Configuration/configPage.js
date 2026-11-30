@@ -1295,6 +1295,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             + '<div class="inputContainer"><input is="emby-input" type="number" min="1" max="500" data-s="WantedMax" label="Titles per library" value="' + (c.WantedMax || 50) + '" /></div>'
             + '</div>'
             + '<div class="inputContainer"><label class="selectLabel">Lists</label><div class="ac-langs" id="acWantedLists"></div></div>'
+            + settingsCheckbox('data-s="WantedOutOfRows"', !!c.WantedOutOfRows, 'Keep the Wanted libraries out of users\' other home rows, Latest and My Media')
             + '<div class="ac-eyebrow" style="margin: 16px 0 8px;">Requests</div>'
             + '<div class="inputContainer"><label class="selectLabel">A heart from an allowed user</label><select is="emby-select" data-s="WantedMode" style="width:100%;">'
             + option('direct', 'Sends the title to Radarr / Sonarr', c.WantedMode !== 'queue')
@@ -1453,6 +1454,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             server.WantedLists = wantedLists;
             server.WantedUsers = wantedUsers;
             server.WantedNotifyAdmins = w.querySelector('[data-s="WantedNotifyAdmins"]').checked;
+            server.WantedOutOfRows = w.querySelector('[data-s="WantedOutOfRows"]').checked;
             WANTED_TEXTS.forEach(function (t) { [t[0], t[3]].forEach(function (k) { server[k] = w.querySelector('[data-s="' + k + '"]').value.trim(); }); });
             server.WantedTextMessage = w.querySelector('[data-s="WantedTextMessage"]').value.trim();
         }).then(function () {

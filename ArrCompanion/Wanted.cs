@@ -147,6 +147,8 @@ namespace ArrCompanion
                 var on = config.WantedEnabled;
                 await EnsureLibraryAsync(MoviesName, CollectionTypeMovies, MoviesFolder, on && config.WantedMovies, ct).ConfigureAwait(false);
                 await EnsureLibraryAsync(ShowsName, CollectionTypeShows, ShowsFolder, on && config.WantedShows, ct).ConfigureAwait(false);
+                // Kept out of the users' other home rows, Latest and My Media (or put back): as the setting says.
+                WantedOutOfRows.Apply();
                 if (!on) { DeleteFiles(); return; }
                 try { await EnsureClipsAsync(ct).ConfigureAwait(false); }
                 catch (Exception ex) { Log.Warn("Wanted clip: " + ex.Message); }
@@ -162,6 +164,7 @@ namespace ArrCompanion
         internal static void RemoveAll()
         {
             if (Library == null) return;
+            WantedOutOfRows.Undo();
             DeleteItems(Items());
             foreach (var dir in new[] { MoviesFolder, ShowsFolder })
             {
@@ -192,6 +195,19 @@ namespace ArrCompanion
                 if (Library.GetItemById(v.ItemId) is CollectionFolder cf) return cf;
             }
             return null;
+        }
+
+        /// <summary>The Wanted libraries there are now: internal id and GUID (N) of each.</summary>
+        internal static List<(string Internal, string Guid)> LibraryIds()
+        {
+            var ids = new List<(string, string)>();
+            if (Library == null) return ids;
+            foreach (var dir in new[] { MoviesFolder, ShowsFolder })
+            {
+                var lib = FindLibrary(dir);
+                if (lib != null) ids.Add((lib.InternalId.ToString(System.Globalization.CultureInfo.InvariantCulture), lib.Id.ToString("N")));
+            }
+            return ids;
         }
 
         private static bool SamePath(string a, string b) =>
